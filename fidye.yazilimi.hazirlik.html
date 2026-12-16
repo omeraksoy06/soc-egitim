@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOC Vaka Avı — Fidye Yazılımı Öncesi Hazırlık ve Yedek Silme</title>
+<style>
+:root{
+  --bg:#edf0ec; --panel:#f8faf7; --ink:#1b2420; --muted:#56655d; --line:#cbd4cc;
+  --accent:#7f1d1d; --accent-ink:#ffffff; --ok:#1d7447; --bad:#b3261e;
+  --f-display:'Segoe UI','Arial Narrow',sans-serif;
+  --f-body:'Segoe UI',system-ui,-apple-system,sans-serif;
+  --f-mono:Consolas,ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#101412; --panel:#171d1a; --ink:#e3ebe5; --muted:#94a499; --line:#28332d;
+  --accent:#ef4444; --accent-ink:#1a0707; --ok:#5cc58a; --bad:#ff8078; color-scheme:dark}}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.55;margin:0;padding:20px 16px 48px}
+.wrap{max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1{font-family:var(--f-display);font-size:clamp(1.8rem,4.5vw,2.4rem);line-height:1.05;margin:0;text-transform:uppercase;letter-spacing:.01em}
+h2{font-family:var(--f-display);font-size:1.2rem;margin:0 0 8px;text-transform:uppercase;letter-spacing:.03em}
+p{margin:0 0 10px;max-width:74ch}
+header{border-bottom:2px solid var(--ink);padding-bottom:12px;display:flex;flex-wrap:wrap;gap:10px 16px;justify-content:space-between;align-items:flex-end}
+.panel{background:var(--panel);border:1px solid var(--line);padding:16px;min-width:0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.mono{font-family:var(--f-mono);font-size:12px}
+pre{font-family:var(--f-mono);font-size:11.8px;line-height:1.6;background:var(--bg);border:1px solid var(--line);padding:12px;overflow-x:auto;margin:0 0 10px}
+.sub{color:var(--muted)}
+.opts{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.opts label{display:flex;gap:10px;padding:8px 10px;border:1px solid var(--line);background:var(--bg);cursor:pointer;align-items:flex-start}
+.opts input{accent-color:var(--accent);margin-top:3px}
+.btn{background:var(--accent);color:var(--accent-ink);border:0;padding:8px 14px;font:inherit;font-weight:600;cursor:pointer;border-radius:3px}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.fb{padding:10px 12px;border-left:4px solid var(--line);background:var(--bg);margin-top:4px}
+.fb.ok{border-color:var(--ok)}.fb.bad{border-color:var(--bad)}
+.opts input:disabled+span{opacity:.55}
+ul{margin:0 0 10px;padding-left:20px}li{margin-bottom:5px;max-width:74ch}
+.note{font-size:12.5px;color:var(--muted)}
+#log{max-height:480px;overflow:auto}
+#log.big{max-height:none}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.controls select,.controls input[type=text],.txt{background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:7px 10px;font:inherit;border-radius:3px;min-width:0}
+.controls input[type=text]{flex:1 1 220px}
+.txt{width:100%;max-width:340px;font-family:var(--f-mono);margin-bottom:10px;display:block}
+#inv tr[tabindex]{cursor:pointer}
+#inv tr[tabindex]:hover,#inv tr.sel{background:var(--bg);outline:1px solid var(--accent);outline-offset:-1px}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+legend{font-family:var(--f-display);font-size:1.2rem;text-transform:uppercase;letter-spacing:.03em;padding:0;margin:0 0 8px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div>
+    <h1>Fidye Yazılımı Öncesi Hazırlık ve Yedek Silme</h1>
+    <p class="note" style="margin:6px 0 0">Olay loglarını inceleyerek 5 aşamalı SOC analizini tamamlayın.</p>
+  </div>
+</header>
+
+<div class="panel">
+  <h2>Sunucu Envanteri</h2>
+  <div class="scroll"><table><thead><tr><th>Sunucu</th><th>IP Adresi</th><th>Rolü</th></tr></thead><tbody id="inv"></tbody></table></div>
+  <p class="note" style="margin:10px 0 4px"><strong>Baseline (Bilinen Normal Davranışlar):</strong></p>
+  <ul class="note" id="base" style="margin:0"></ul>
+</div>
+
+<div class="panel">
+  <h2>Birleşik SIEM Log Akışı</h2>
+  <p class="note">Kaynaklar: <code>auth</code>, <code>api</code>, <code>app</code>, <code>fw</code>, <code>dns</code>, <code>proc</code>. Sunucu satırına tıklayarak filtreleyebilirsiniz.</p>
+  <div class="controls">
+    <select id="fh" aria-label="Sunucuya göre filtrele"></select>
+    <select id="ft" aria-label="Log tipine göre filtrele">
+      <option value="">Tüm tipler</option>
+      <option value="auth">auth</option>
+      <option value="api">api</option>
+      <option value="app">app</option>
+      <option value="fw">fw</option>
+      <option value="dns">dns</option>
+      <option value="proc">proc</option>
+    </select>
+    <input type="text" id="q" placeholder="IP, kullanıcı, domain, komut veya metin ara">
+    <button class="btn ghost" id="clr" type="button">Temizle</button>
+    <button class="btn ghost" id="exp" type="button">Logu genişlet</button>
+  </div>
+  <p class="note" id="cnt" style="margin:0 0 8px"></p>
+  <pre id="log" tabindex="0"></pre>
+</div>
+
+<div class="panel">
+  <fieldset><legend>1. Hangi sunucuda fidye yazılımı öncesi yedekleme servisleri durdurulup gölge kopyalar (shadow copies) silinmiştir?</legend>
+  <div class="opts" id="opts"></div></fieldset>
+  <div class="row">
+    <button class="btn" id="check1" type="button">Cevabı kontrol et</button>
+    <button class="btn ghost" id="hint" type="button">İpucu</button>
+  </div>
+  <div id="fb1" style="margin-top:12px"></div>
+</div>
+
+<div class="panel" id="p2" hidden>
+  <form id="evform" onsubmit="return false">
+  <fieldset><legend id="l2" tabindex="-1">2. Tespitinizi doğrulayan en güçlü 2 kanıtı seçin</legend>
+  <p class="note">Tam olarak 2 şık seçin.</p>
+  <div class="opts" id="evopts"></div></fieldset>
+  <div class="row"><button class="btn" id="check2" type="button">Kanıtları kontrol et</button></div>
+  <div id="fb2" style="margin-top:12px"></div>
+  </form>
+</div>
+
+<div class="panel" id="p3" hidden>
+  <fieldset><legend id="l3" tabindex="-1">3. net stop komutuyla zorla durdurulan yedekleme servisinin adı nedir?</legend>
+  <p class="note">Servis adını yazın.</p>
+  <input type="text" id="in3" class="txt" placeholder="Değeri yazın" autocomplete="off">
+  <button class="btn" id="check3" type="button">Kontrol et</button></fieldset>
+  <div id="fb3" style="margin-top:12px"></div>
+</div>
+
+<div class="panel" id="p4" hidden>
+  <fieldset><legend id="l4" tabindex="-1">4. Şifreleme için başlatılan yürütülebilir dosyanın adı nedir?</legend>
+  <p class="note">Dosya adını uzantısıyla yazın.</p>
+  <input type="text" id="in4" class="txt" placeholder="Değeri yazın" autocomplete="off">
+  <button class="btn" id="check4" type="button">Kontrol et</button></fieldset>
+  <div id="fb4" style="margin-top:12px"></div>
+</div>
+
+<div class="panel" id="p5" hidden>
+  <fieldset><legend id="l5" tabindex="-1">5. Bu vakada SOC ekibinin atması gereken en doğru ilk müdahale adımı nedir?</legend>
+  <div class="opts" id="ropts"></div>
+  <button class="btn" id="check5" type="button">Tamamla</button></fieldset>
+  <div id="fb5" style="margin-top:12px"></div>
+</div>
+
+<div id="why" hidden></div>
+</div>
+
+<script>
+(function(){
+const SALT="soc2026_s10_r1z7";
+const H_HOST="86bc474e3ac011fe41037435f0e5844d";
+const H_EV="a9876cc8372820d5faf031cbe36a19f0";
+const H_Q3="8029d92fa770efe28a04eb7f4eac5df4";
+const H_Q4="b8c6ebd66eb2b25a59ba2dc90b187bf2";
+const H_Q5="fba92213c0ddcaa1d1876ece6b827fbf";
+const ENC_WHY="/OOVAuxcjWhMzxpvuwmwT09RtYUiyCSGHA1eaIL0TEky31lfqpuh5kAzXD7MlGNmdxAA3nPsP5GisNbw3oU7qw15q5xSm7d5Pl4N2HMTAecEq5BdY7S/zsWUUVmbbLkq5caiLgPXo+FeVITMrkXPNcCRyzlDBK4ErbxFJtlJfOHvCp/zx+JIX0talUfgugp/XYsNMjprc24nqRTBZLhjUyllaIcPZUs16dBJo7sGFliNR8w+k+HfMjibF6PX+0yNWoFp9ViWrcDh6HEpqOpdmRxPvvZrCoJjKtZgWR15fogKkq+8nA4a9jG6YN7rJBBP/rdmLuyO9SwGMT4wlXPFNxboQe2ju8CqFI4STWouXHgk8F5X22UWwVaLJxUXUEs6aovuZIlECoxxKcU1dciUTC6QHttteNdY7oZGQ6moZLXZzCKaZI33StvTEiPvkT2wgV49yquTWP0/eWrSTyFRNiTUVXIjJUSu1P5pkp+i7GXmY10KsJWW59hOIuCJOGMgU5WPyUZiUwYf/zccs3leYSiRrFQaoRXgL4GXOyb+rQ==";
+const SERVERS=[{"id":"srv-db02","ip":"10.90.10.15","role":"Üretim Veritabanı Sunucusu"},{"id":"srv-file02","ip":"10.90.10.19","role":"Departman Dosya Sunucusu"},{"id":"srv-bkp03","ip":"10.90.10.23","role":"Yedekleme Yönetim Sunucusu"},{"id":"srv-erp03","ip":"10.90.10.27","role":"ERP Sunucusu"},{"id":"srv-app03","ip":"10.90.10.31","role":"Stok Uygulaması"},{"id":"srv-dc02","ip":"10.90.10.35","role":"İkincil Domain Controller"}];
+const BASELINE=["srv-bkp03, haftalık disk alanı temizliği sırasında 30 günden eski arşiv dosyalarını (prune_old_backups.ps1) siler.","srv-file02 üzerinde gün sonu toplu dosya yeniden adlandırma ve taşıma işlemleri görülür.","Üretim veritabanı sunucularında vssadmin / wbadmin ile gölge kopya silinmesi veya yedek servisinin zorla durdurulması kesinlikle yasaktır."];
+const EVIDENCE=[{"id":"e1","text":"srv-bkp03 üzerinde zamanlanmış prune_old_backups.ps1 betiği eski arşivleri temizledi."},{"id":"e2","text":"srv-db02 üzerinde vssadmin delete shadows /all /quiet ve wbadmin delete catalog komutları çalıştırıldı."},{"id":"e3","text":"srv-file02 üzerinde çok sayıda dosya yeniden adlandırma işlemi kaydedildi."},{"id":"e4","text":"srv-erp03 üzerinde veritabanı bağlantı zaman aşımı uyarısı oluştu."},{"id":"e5","text":"Hemen ardından srv-db02'de yedekleme servisi (BackupAgent) zorla durduruldu ve C:\\ProgramData\\enc_worker.exe başlatıldı."},{"id":"e6","text":"srv-dc02 üzerinde normal GPO güncellemesi tamamlandı."}];
+const RESP_OPTS=[{"id":"r1","text":"srv-bkp03 üzerindeki tüm eski yedek temizlik betiklerini silip beklemek."},{"id":"r2","text":"srv-db02'yi derhal ağdan izole ederek yayılımı durdurmak, svc-admin hesabını devre dışı bırakmak ve çevrimdışı yedeklerin sağlamlığını doğrulamak."},{"id":"r3","text":"srv-file02 üzerindeki yeniden adlandırılan Excel dosyalarını silmek."},{"id":"r4","text":"srv-erp03 üzerinde zaman aşımı süresini uzatmak."}];
+const HINTS=["srv-bkp03 üzerindeki eski arşiv temizliği ve srv-file02'deki dosya taşımaları Baseline'da normal.","proc loglarını filtreleyin: 'vssadmin', 'wbadmin' veya 'net stop' komutlarının çalıştığı sunucuya bakın.","srv-db02 üzerinde gölge kopyalar silinip enc_worker.exe başlatılmış."];
+const EVENTS=[["srv-app03","api","03:20:14 api  host=srv-app03 src=10.90.40.35 method=GET path=/api/v1/items status=200 out=2478"],["srv-dc02","auth","03:20:15 auth host=srv-dc02 user=mehmet.t src=192.0.2.22 action=SESSION_OK mfa=passed"],["srv-file02","app","03:20:38 app  host=srv-file02 user=kerem.b action=sync_cache ms=104"],["srv-bkp03","auth","03:20:38 auth host=srv-bkp03 user=emre.d src=10.90.40.18 action=SESSION_OK mfa=passed"],["srv-file02","auth","03:20:41 auth host=srv-file02 user=ayse.k src=10.90.40.11 action=SESSION_OK mfa=passed"],["srv-file02","api","03:20:42 api  host=srv-file02 src=10.90.40.18 method=GET path=/api/v1/metrics status=200 out=578"],["srv-bkp03","app","03:20:45 app  host=srv-bkp03 user=kerem.b action=read_view ms=28"],["srv-db02","api","03:20:47 api  host=srv-db02 src=10.90.40.35 method=GET path=/api/v1/metrics status=200 out=2158"],["srv-bkp03","fw","03:20:48 fw   host=srv-bkp03 10.90.10.23 > 10.90.10.13:443 out=597"],["srv-erp03","fw","03:20:48 fw   host=srv-erp03 10.90.10.27 > 10.90.10.17:443 out=3484"],["srv-bkp03","proc","03:20:50 proc host=srv-bkp03 parent=TaskScheduler child=powershell.exe cmd=\"powershell.exe -File prune_old_backups.ps1\""],["srv-file02","app","03:20:51 app  host=srv-file02 user=ayse.k action=read_view ms=141"],["srv-bkp03","app","03:20:55 app  host=srv-bkp03 user=hakan.o action=sync_cache ms=131"],["srv-bkp03","app","03:20:58 app  host=srv-bkp03 user=canan.y action=read_view ms=97"],["srv-bkp03","app","03:21:01 app  host=srv-bkp03 user=zeynep.s action=sync_cache ms=109"],["srv-erp03","app","03:21:07 app  host=srv-erp03 user=mehmet.t action=read_view ms=162"],["srv-bkp03","app","03:21:08 app  host=srv-bkp03 user=kerem.b action=sync_cache ms=44"],["srv-file02","app","03:21:10 app  host=srv-file02 user=canan.y op=RENAME file=rapor_0.xlsx"],["srv-db02","app","03:21:14 app  host=srv-db02 user=zeynep.s action=health_ok ms=170"],["srv-dc02","auth","03:21:16 auth host=srv-dc02 user=mehmet.t src=192.0.2.10 action=SESSION_OK mfa=passed"],["srv-db02","app","03:21:23 app  host=srv-db02 user=mehmet.t action=read_view ms=167"],["srv-file02","auth","03:21:25 auth host=srv-file02 user=kerem.b src=10.90.40.35 action=SESSION_OK mfa=passed"],["srv-erp03","auth","03:21:25 auth host=srv-erp03 user=mehmet.t src=10.90.40.18 action=SESSION_OK mfa=passed"],["srv-erp03","app","03:21:28 app  host=srv-erp03 user=canan.y action=sync_cache ms=111"],["srv-app03","app","03:21:29 app  host=srv-app03 user=zeynep.s action=read_view ms=135"],["srv-app03","api","03:21:34 api  host=srv-app03 src=192.0.2.22 method=GET path=/api/v1/items status=200 out=430"],["srv-app03","api","03:21:35 api  host=srv-app03 src=192.0.2.10 method=GET path=/api/v1/items status=200 out=2502"],["srv-bkp03","fw","03:21:40 fw   host=srv-bkp03 10.90.10.23 > 10.90.10.48:5432 out=2752"],["srv-file02","api","03:21:43 api  host=srv-file02 src=10.90.40.35 method=GET path=/api/v1/metrics status=200 out=866"],["srv-db02","auth","03:21:44 auth host=srv-db02 user=zeynep.s src=10.90.40.18 action=SESSION_OK mfa=passed"],["srv-erp03","fw","03:21:47 fw   host=srv-erp03 10.90.10.27 > 10.90.10.8:6379 out=3255"],["srv-dc02","fw","03:21:49 fw   host=srv-dc02 10.90.10.35 > 10.90.10.24:8080 out=3671"],["srv-bkp03","fw","03:21:50 fw   host=srv-bkp03 10.90.10.23 > 10.90.10.29:8080 out=3606"],["srv-erp03","api","03:21:50 api  host=srv-erp03 src=192.0.2.22 method=GET path=/api/v1/metrics status=200 out=1804"],["srv-file02","auth","03:21:56 auth host=srv-file02 user=canan.y src=10.90.40.11 action=SESSION_OK mfa=passed"],["srv-db02","app","03:22:00 app  host=srv-db02 user=ayse.k action=sync_cache ms=107"],["srv-db02","fw","03:22:01 fw   host=srv-db02 10.90.10.15 > 10.90.10.6:8080 out=623"],["srv-app03","app","03:22:06 app  host=srv-app03 user=kerem.b action=sync_cache ms=112"],["srv-file02","app","03:22:10 app  host=srv-file02 user=canan.y op=RENAME file=rapor_1.xlsx"],["srv-app03","app","03:22:11 app  host=srv-app03 user=hakan.o action=list_items ms=12"],["srv-file02","fw","03:22:17 fw   host=srv-file02 10.90.10.19 > 10.90.10.41:8080 out=2292"],["srv-app03","auth","03:22:17 auth host=srv-app03 user=hakan.o src=10.90.40.18 action=SESSION_OK mfa=passed"],["srv-bkp03","proc","03:22:20 proc host=srv-bkp03 parent=TaskScheduler child=powershell.exe cmd=\"powershell.exe -File prune_old_backups.ps1\""],["srv-bkp03","app","03:22:21 app  host=srv-bkp03 user=emre.d action=sync_cache ms=33"],["srv-db02","auth","03:22:26 auth host=srv-db02 user=emre.d src=10.90.40.11 action=SESSION_OK mfa=passed"],["srv-erp03","auth","03:22:26 auth host=srv-erp03 user=canan.y src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-dc02","auth","03:22:29 auth host=srv-dc02 user=kerem.b src=10.90.40.35 action=SESSION_OK mfa=passed"],["srv-dc02","api","03:22:39 api  host=srv-dc02 src=10.90.40.18 method=GET path=/api/v1/status status=200 out=511"],["srv-dc02","auth","03:22:43 auth host=srv-dc02 user=zeynep.s src=10.90.40.35 action=SESSION_OK mfa=passed"],["srv-erp03","fw","03:22:57 fw   host=srv-erp03 10.90.10.27 > 10.90.10.37:6379 out=1692"],["srv-file02","fw","03:23:04 fw   host=srv-file02 10.90.10.19 > 10.90.10.10:6379 out=2875"],["srv-app03","fw","03:23:04 fw   host=srv-app03 10.90.10.31 > 10.90.10.20:6379 out=4052"],["srv-bkp03","app","03:23:06 app  host=srv-bkp03 user=emre.d action=read_view ms=54"],["srv-dc02","api","03:23:08 api  host=srv-dc02 src=10.90.40.11 method=GET path=/api/v1/status status=200 out=1325"],["srv-file02","app","03:23:10 app  host=srv-file02 user=canan.y op=RENAME file=rapor_2.xlsx"],["srv-app03","api","03:23:12 api  host=srv-app03 src=192.0.2.22 method=GET path=/api/v1/items status=200 out=1148"],["srv-bkp03","fw","03:23:14 fw   host=srv-bkp03 10.90.10.23 > 10.90.10.10:6379 out=3272"],["srv-erp03","app","03:23:21 app  host=srv-erp03 user=canan.y action=sync_cache ms=82"],["srv-app03","fw","03:23:28 fw   host=srv-app03 10.90.10.31 > 10.90.10.17:443 out=3135"],["srv-erp03","app","03:23:37 app  host=srv-erp03 user=mehmet.t action=list_items ms=60"],["srv-app03","auth","03:23:39 auth host=srv-app03 user=kerem.b src=192.0.2.22 action=SESSION_OK mfa=passed"],["srv-db02","fw","03:23:42 fw   host=srv-db02 10.90.10.15 > 10.90.10.25:8080 out=3067"],["srv-dc02","app","03:23:42 app  host=srv-dc02 user=zeynep.s action=read_view ms=159"],["srv-bkp03","api","03:23:43 api  host=srv-bkp03 src=192.0.2.22 method=GET path=/api/v1/metrics status=200 out=1242"],["srv-dc02","api","03:23:49 api  host=srv-dc02 src=192.0.2.10 method=GET path=/api/v1/status status=200 out=1478"],["srv-bkp03","proc","03:23:50 proc host=srv-bkp03 parent=TaskScheduler child=powershell.exe cmd=\"powershell.exe -File prune_old_backups.ps1\""],["srv-bkp03","api","03:23:50 api  host=srv-bkp03 src=10.90.40.27 method=GET path=/api/v1/items status=200 out=345"],["srv-file02","fw","03:23:52 fw   host=srv-file02 10.90.10.19 > 10.90.10.41:6379 out=4092"],["srv-dc02","api","03:23:52 api  host=srv-dc02 src=192.0.2.22 method=GET path=/api/v1/metrics status=200 out=2685"],["srv-erp03","api","03:23:54 api  host=srv-erp03 src=192.0.2.10 method=GET path=/api/v1/items status=200 out=1649"],["srv-db02","auth","03:24:02 auth host=srv-db02 user=emre.d src=10.90.40.18 action=SESSION_OK mfa=passed"],["srv-erp03","fw","03:24:04 fw   host=srv-erp03 10.90.10.27 > 10.90.10.45:5432 out=946"],["srv-dc02","auth","03:24:04 auth host=srv-dc02 user=mehmet.t src=192.0.2.22 action=SESSION_OK mfa=passed"],["srv-app03","fw","03:24:06 fw   host=srv-app03 10.90.10.31 > 10.90.10.29:8080 out=3646"],["srv-bkp03","api","03:24:07 api  host=srv-bkp03 src=192.0.2.10 method=GET path=/api/v1/items status=200 out=1172"],["srv-dc02","auth","03:24:08 auth host=srv-dc02 user=emre.d src=10.90.40.11 action=SESSION_OK mfa=passed"],["srv-file02","app","03:24:10 app  host=srv-file02 user=canan.y op=RENAME file=rapor_3.xlsx"],["srv-dc02","api","03:24:14 api  host=srv-dc02 src=10.90.40.18 method=GET path=/api/v1/metrics status=200 out=2766"],["srv-dc02","auth","03:24:17 auth host=srv-dc02 user=kerem.b src=192.0.2.22 action=SESSION_OK mfa=passed"],["srv-erp03","auth","03:24:21 auth host=srv-erp03 user=canan.y src=10.90.40.18 action=SESSION_OK mfa=passed"],["srv-dc02","auth","03:24:25 auth host=srv-dc02 user=hakan.o src=192.0.2.22 action=SESSION_OK mfa=passed"],["srv-erp03","app","03:24:27 app  host=srv-erp03 user=kerem.b action=read_view ms=113"],["srv-db02","api","03:24:35 api  host=srv-db02 src=10.90.40.35 method=GET path=/api/v1/status status=200 out=2502"],["srv-erp03","api","03:24:36 api  host=srv-erp03 src=10.90.40.35 method=GET path=/api/v1/status status=200 out=2251"],["srv-db02","app","03:24:45 app  host=srv-db02 user=mehmet.t action=health_ok ms=30"],["srv-erp03","app","03:24:50 app  host=srv-erp03 user=canan.y action=read_view ms=78"],["srv-dc02","auth","03:24:51 auth host=srv-dc02 user=zeynep.s src=192.0.2.10 action=SESSION_OK mfa=passed"],["srv-db02","app","03:24:52 app  host=srv-db02 user=emre.d action=health_ok ms=175"],["srv-app03","auth","03:24:53 auth host=srv-app03 user=canan.y src=10.90.40.11 action=SESSION_OK mfa=passed"],["srv-dc02","api","03:24:53 api  host=srv-dc02 src=192.0.2.22 method=GET path=/api/v1/items status=200 out=2720"],["srv-db02","api","03:24:57 api  host=srv-db02 src=10.90.40.18 method=GET path=/api/v1/items status=200 out=1251"],["srv-bkp03","api","03:24:59 api  host=srv-bkp03 src=10.90.40.35 method=GET path=/api/v1/status status=200 out=2632"],["srv-file02","auth","03:25:04 auth host=srv-file02 user=ayse.k src=10.90.40.18 action=SESSION_OK mfa=passed"],["srv-app03","fw","03:25:06 fw   host=srv-app03 10.90.10.31 > 10.90.10.34:6379 out=1575"],["srv-bkp03","api","03:25:09 api  host=srv-bkp03 src=192.0.2.10 method=GET path=/api/v1/status status=200 out=845"],["srv-file02","app","03:25:10 app  host=srv-file02 user=canan.y op=RENAME file=rapor_4.xlsx"],["srv-db02","proc","03:25:10 proc host=srv-db02 user=svc-admin cmd=\"net stop BackupAgent /y\""],["srv-dc02","auth","03:25:14 auth host=srv-dc02 user=ayse.k src=10.90.40.18 action=SESSION_OK mfa=passed"],["srv-db02","proc","03:25:18 proc host=srv-db02 user=svc-admin cmd=\"vssadmin.exe delete shadows /all /quiet\""],["srv-file02","fw","03:25:18 fw   host=srv-file02 10.90.10.19 > 10.90.10.36:5432 out=3958"],["srv-file02","app","03:25:18 app  host=srv-file02 user=emre.d action=sync_cache ms=149"],["srv-bkp03","proc","03:25:20 proc host=srv-bkp03 parent=TaskScheduler child=powershell.exe cmd=\"powershell.exe -File prune_old_backups.ps1\""],["srv-db02","proc","03:25:26 proc host=srv-db02 user=svc-admin cmd=\"wbadmin.exe delete catalog -quiet\""],["srv-app03","auth","03:25:28 auth host=srv-app03 user=mehmet.t src=192.0.2.10 action=SESSION_OK mfa=passed"],["srv-dc02","fw","03:25:30 fw   host=srv-dc02 10.90.10.35 > 10.90.10.33:5432 out=1446"],["srv-dc02","fw","03:25:33 fw   host=srv-dc02 10.90.10.35 > 10.90.10.50:5432 out=1784"],["srv-db02","proc","03:25:35 proc host=srv-db02 user=svc-admin cmd=\"bcdedit.exe /set {default} recoveryenabled No\""],["srv-dc02","fw","03:25:35 fw   host=srv-dc02 10.90.10.35 > 10.90.10.48:5432 out=780"],["srv-app03","app","03:25:37 app  host=srv-app03 user=hakan.o action=read_view ms=70"],["srv-file02","api","03:25:39 api  host=srv-file02 src=10.90.40.35 method=GET path=/api/v1/metrics status=200 out=1526"],["srv-bkp03","fw","03:25:39 fw   host=srv-bkp03 10.90.10.23 > 10.90.10.44:6379 out=968"],["srv-bkp03","auth","03:25:39 auth host=srv-bkp03 user=canan.y src=10.90.40.11 action=SESSION_OK mfa=passed"],["srv-bkp03","auth","03:25:47 auth host=srv-bkp03 user=ayse.k src=10.90.40.11 action=SESSION_OK mfa=passed"],["srv-db02","proc","03:25:48 proc host=srv-db02 user=svc-admin cmd=\"C:\\ProgramData\\enc_worker.exe --target D:\\SQLData\""],["srv-erp03","fw","03:25:51 fw   host=srv-erp03 10.90.10.27 > 10.90.10.44:8080 out=845"],["srv-db02","app","03:25:55 app  host=srv-db02 op=MASS_WRITE dir=D:\\SQLData ext=.locked files=420"],["srv-dc02","fw","03:26:04 fw   host=srv-dc02 10.90.10.35 > 10.90.10.42:8080 out=3995"],["srv-bkp03","app","03:26:06 app  host=srv-bkp03 user=hakan.o action=sync_cache ms=145"],["srv-erp03","auth","03:26:06 auth host=srv-erp03 user=zeynep.s src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-db02","api","03:26:08 api  host=srv-db02 src=192.0.2.22 method=GET path=/api/v1/items status=200 out=1623"],["srv-file02","app","03:26:10 app  host=srv-file02 user=canan.y op=RENAME file=rapor_5.xlsx"],["srv-bkp03","api","03:26:18 api  host=srv-bkp03 src=192.0.2.22 method=GET path=/api/v1/status status=200 out=2536"],["srv-file02","api","03:26:21 api  host=srv-file02 src=192.0.2.10 method=GET path=/api/v1/status status=200 out=2551"],["srv-bkp03","fw","03:26:23 fw   host=srv-bkp03 10.90.10.23 > 10.90.10.20:6379 out=2708"],["srv-file02","fw","03:26:32 fw   host=srv-file02 10.90.10.19 > 10.90.10.42:8080 out=2654"],["srv-app03","auth","03:26:36 auth host=srv-app03 user=emre.d src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-erp03","auth","03:26:41 auth host=srv-erp03 user=ayse.k src=10.90.40.11 action=SESSION_OK mfa=passed"],["srv-db02","api","03:26:43 api  host=srv-db02 src=10.90.40.11 method=GET path=/api/v1/metrics status=200 out=1653"],["srv-db02","app","03:26:43 app  host=srv-db02 user=hakan.o action=health_ok ms=95"],["srv-dc02","auth","03:26:43 auth host=srv-dc02 user=ayse.k src=192.0.2.10 action=SESSION_OK mfa=passed"],["srv-app03","api","03:26:48 api  host=srv-app03 src=10.90.40.18 method=GET path=/api/v1/status status=200 out=1290"],["srv-bkp03","proc","03:26:50 proc host=srv-bkp03 parent=TaskScheduler child=powershell.exe cmd=\"powershell.exe -File prune_old_backups.ps1\""],["srv-erp03","api","03:26:55 api  host=srv-erp03 src=10.90.40.35 method=GET path=/api/v1/metrics status=200 out=2790"],["srv-dc02","app","03:26:56 app  host=srv-dc02 user=mehmet.t action=read_view ms=139"],["srv-file02","auth","03:26:57 auth host=srv-file02 user=hakan.o src=192.0.2.10 action=SESSION_OK mfa=passed"],["srv-dc02","fw","03:26:59 fw   host=srv-dc02 10.90.10.35 > 10.90.10.35:8080 out=1907"],["srv-file02","app","03:27:00 app  host=srv-file02 user=canan.y action=health_ok ms=171"],["srv-app03","auth","03:27:02 auth host=srv-app03 user=canan.y src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-bkp03","app","03:27:03 app  host=srv-bkp03 user=emre.d action=read_view ms=66"],["srv-db02","fw","03:27:08 fw   host=srv-db02 10.90.10.15 > 10.90.10.36:8080 out=3021"],["srv-dc02","app","03:27:10 app  host=srv-dc02 user=ayse.k action=list_items ms=122"],["srv-app03","app","03:27:11 app  host=srv-app03 user=zeynep.s action=sync_cache ms=165"],["srv-dc02","app","03:27:11 app  host=srv-dc02 user=kerem.b action=read_view ms=53"],["srv-erp03","fw","03:27:14 fw   host=srv-erp03 10.90.10.27 > 10.90.10.18:5432 out=3191"],["srv-erp03","api","03:27:18 api  host=srv-erp03 src=10.90.40.35 method=GET path=/api/v1/metrics status=200 out=2708"],["srv-dc02","api","03:27:22 api  host=srv-dc02 src=192.0.2.10 method=GET path=/api/v1/metrics status=200 out=771"],["srv-db02","api","03:27:25 api  host=srv-db02 src=192.0.2.22 method=GET path=/api/v1/status status=200 out=2136"],["srv-erp03","app","03:27:26 app  host=srv-erp03 user=emre.d action=health_ok ms=146"],["srv-db02","app","03:27:29 app  host=srv-db02 user=canan.y action=read_view ms=150"],["srv-file02","api","03:27:30 api  host=srv-file02 src=10.90.40.11 method=GET path=/api/v1/status status=200 out=1318"],["srv-file02","api","03:27:39 api  host=srv-file02 src=192.0.2.22 method=GET path=/api/v1/status status=200 out=1712"],["srv-erp03","auth","03:27:43 auth host=srv-erp03 user=ayse.k src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-file02","api","03:27:47 api  host=srv-file02 src=10.90.40.35 method=GET path=/api/v1/metrics status=200 out=740"],["srv-erp03","app","03:27:50 app  host=srv-erp03 user=emre.d action=health_ok ms=152"],["srv-bkp03","fw","03:27:55 fw   host=srv-bkp03 10.90.10.23 > 10.90.10.6:5432 out=4148"],["srv-file02","api","03:27:57 api  host=srv-file02 src=10.90.40.18 method=GET path=/api/v1/items status=200 out=1095"],["srv-erp03","app","03:28:07 app  host=srv-erp03 user=zeynep.s action=health_ok ms=179"],["srv-file02","auth","03:28:18 auth host=srv-file02 user=mehmet.t src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-app03","api","03:28:20 api  host=srv-app03 src=10.90.40.18 method=GET path=/api/v1/items status=200 out=720"],["srv-db02","fw","03:28:29 fw   host=srv-db02 10.90.10.15 > 10.90.10.20:6379 out=1933"],["srv-app03","api","03:28:31 api  host=srv-app03 src=192.0.2.10 method=GET path=/api/v1/metrics status=200 out=1188"],["srv-app03","app","03:28:33 app  host=srv-app03 user=ayse.k action=list_items ms=28"],["srv-db02","app","03:28:36 app  host=srv-db02 user=ayse.k action=read_view ms=160"],["srv-dc02","fw","03:28:36 fw   host=srv-dc02 10.90.10.35 > 10.90.10.23:443 out=2516"],["srv-bkp03","fw","03:28:40 fw   host=srv-bkp03 10.90.10.23 > 10.90.10.47:8080 out=1910"],["srv-erp03","app","03:28:43 app  host=srv-erp03 user=hakan.o action=health_ok ms=80"],["srv-erp03","fw","03:28:46 fw   host=srv-erp03 10.90.10.27 > 10.90.10.46:443 out=3296"],["srv-db02","app","03:28:52 app  host=srv-db02 user=ayse.k action=read_view ms=120"],["srv-dc02","api","03:28:53 api  host=srv-dc02 src=10.90.40.18 method=GET path=/api/v1/items status=200 out=905"],["srv-erp03","api","03:28:56 api  host=srv-erp03 src=192.0.2.22 method=GET path=/api/v1/items status=200 out=1976"],["srv-dc02","auth","03:28:56 auth host=srv-dc02 user=hakan.o src=10.90.40.11 action=SESSION_OK mfa=passed"],["srv-file02","app","03:29:08 app  host=srv-file02 user=zeynep.s action=health_ok ms=100"],["srv-app03","auth","03:29:08 auth host=srv-app03 user=emre.d src=10.90.40.11 action=SESSION_OK mfa=passed"],["srv-db02","auth","03:29:09 auth host=srv-db02 user=kerem.b src=192.0.2.10 action=SESSION_OK mfa=passed"],["srv-app03","app","03:29:11 app  host=srv-app03 user=emre.d action=health_ok ms=13"],["srv-app03","app","03:29:11 app  host=srv-app03 user=kerem.b action=read_view ms=126"],["srv-app03","auth","03:29:13 auth host=srv-app03 user=kerem.b src=10.90.40.11 action=SESSION_OK mfa=passed"],["srv-erp03","app","03:29:25 app  host=srv-erp03 user=canan.y action=sync_cache ms=153"],["srv-file02","auth","03:29:31 auth host=srv-file02 user=kerem.b src=10.90.40.35 action=SESSION_OK mfa=passed"],["srv-dc02","app","03:29:32 app  host=srv-dc02 user=kerem.b action=list_items ms=63"],["srv-db02","auth","03:29:34 auth host=srv-db02 user=hakan.o src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-file02","fw","03:29:34 fw   host=srv-file02 10.90.10.19 > 10.90.10.27:5432 out=1143"],["srv-file02","fw","03:29:38 fw   host=srv-file02 10.90.10.19 > 10.90.10.16:8080 out=4020"],["srv-bkp03","api","03:29:38 api  host=srv-bkp03 src=192.0.2.10 method=GET path=/api/v1/status status=200 out=1409"],["srv-app03","api","03:29:48 api  host=srv-app03 src=192.0.2.22 method=GET path=/api/v1/status status=200 out=1294"],["srv-app03","auth","03:29:49 auth host=srv-app03 user=zeynep.s src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-erp03","api","03:29:50 api  host=srv-erp03 src=10.90.40.35 method=GET path=/api/v1/status status=200 out=2179"],["srv-bkp03","fw","03:29:52 fw   host=srv-bkp03 10.90.10.23 > 10.90.10.22:5432 out=905"]];
+
+function m32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function h128(str){
+  let h1=0xdeadbeef,h2=0x41c6ce57,h3=0x9e3779b9,h4=0x85ebca6b;
+  for(let r=0;r<2000;r++){
+    for(let i=0;i<str.length;i++){
+      const c=str.charCodeAt(i)^r;
+      h1=Math.imul(h1^c,2654435761);
+      h2=Math.imul(h2^c,1597334677);
+      h3=Math.imul(h3^(c+h1),2246822519);
+      h4=Math.imul(h4^(c+h2),3266489917);
+    }
+    h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);
+    h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h3^(h3>>>13),3266489909);
+    h3=Math.imul(h3^(h3>>>16),2246822507)^Math.imul(h4^(h4>>>13),3266489909);
+    h4=Math.imul(h4^(h4>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+  }
+  return [h1,h2,h3,h4].map(x=>(x>>>0).toString(16).padStart(8,'0')).join('');
+}
+function decryptWhy(b64,keyStr){
+  const bin=atob(b64),bytes=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  const kh=h128(keyStr),R=m32(parseInt(kh.slice(0,8),16)^parseInt(kh.slice(8,16),16));
+  const out=new Uint8Array(bytes.length);
+  for(let i=0;i<bytes.length;i++)out[i]=bytes[i]^Math.floor(R()*256);
+  return new TextDecoder('utf-8').decode(out);
+}
+function norm(v){return v.trim().toLowerCase().replace(/:\d+$/,'').replace(/^(user|key|tok|file|bucket)=/,'').replace(/^.*[\\/]/,'')}
+
+const $=s=>document.querySelector(s);
+let hintN=0, ans={h:"",ev:"",q3:"",q4:"",q5:""};
+
+function renderLog(){
+  const h=$('#fh').value,t=$('#ft').value,q=$('#q').value.trim().toLowerCase();
+  const f=EVENTS.filter(e=>(!h||e[0]===h)&&(!t||e[1]===t)&&(!q||e[2].toLowerCase().includes(q)));
+  $('#log').innerHTML=f.length?f.map(e=>`<span class="${e[1]==='dns'?'sub':''}">${e[2].replace(/</g,'&lt;')}</span>`).join('\n'):'Filtreye uyan kayıt yok.';
+  $('#cnt').textContent=`${EVENTS.length} kayıttan ${f.length} tanesi gösteriliyor`;
+  document.querySelectorAll('#inv tr').forEach(tr=>tr.classList.toggle('sel',!!h&&tr.dataset.id===h));
+}
+
+$('#inv').innerHTML=SERVERS.map(s=>`<tr tabindex="0" data-id="${s.id}"><td class="mono">${s.id}</td><td class="mono">${s.ip}</td><td>${s.role}</td></tr>`).join('');
+$('#base').innerHTML=BASELINE.map(b=>`<li>${b}</li>`).join('');
+$('#fh').innerHTML='<option value="">Tüm sunucular</option>'+SERVERS.map(s=>`<option value="${s.id}">${s.id} (${s.ip})</option>`).join('');
+$('#opts').innerHTML=SERVERS.map(s=>`<label><input type="radio" name="h" value="${s.id}"><span><span class="mono">${s.id}</span> <span class="note">${s.ip} — ${s.role}</span></span></label>`).join('');
+renderLog();
+
+$('#inv').addEventListener('click',e=>{const tr=e.target.closest('tr');if(tr){$('#fh').value=$('#fh').value===tr.dataset.id?'':tr.dataset.id;renderLog()}});
+$('#fh').addEventListener('change',renderLog);
+$('#ft').addEventListener('change',renderLog);
+$('#q').addEventListener('input',renderLog);
+$('#clr').addEventListener('click',()=>{$('#fh').value='';$('#ft').value='';$('#q').value='';renderLog()});
+$('#exp').addEventListener('click',()=>{const b=$('#log').classList.toggle('big');$('#exp').textContent=b?'Logu daralt':'Logu genişlet'});
+$('#hint').addEventListener('click',()=>{$('#fb1').innerHTML=`<div class="fb">${HINTS[hintN]}</div>`;hintN=Math.min(hintN+1,HINTS.length-1)});
+
+$('#check1').addEventListener('click',()=>{
+  const r=document.querySelector('input[name=h]:checked');
+  if(!r){$('#fb1').innerHTML='<div class="fb bad">Önce bir sunucu seçin.</div>';return}
+  if(h128(SALT+':1:'+r.value)===H_HOST){
+    ans.h=r.value;
+    document.querySelectorAll('#opts input').forEach(i=>i.disabled=true);
+    $('#check1').disabled=true;
+    $('#fb1').innerHTML=`<div class="fb ok"><strong>Doğru: ${r.value}.</strong> 2. soruya geçebilirsiniz.</div>`;
+    $('#evopts').innerHTML=EVIDENCE.map(o=>`<label><input type="checkbox" name="ev" value="${o.id}"><span>${o.text}</span></label>`).join('');
+    $('#p2').hidden=false;$('#l2').focus();
+  }else{
+    $('#fb1').innerHTML=`<div class="fb bad"><strong>${r.value} değil.</strong> Baseline maddelerini ve loglardaki bağlamı tekrar kontrol edin.</div>`;
+  }
+});
+
+$('#evform').addEventListener('change',()=>{
+  const boxes=[...document.querySelectorAll('input[name=ev]')],n=boxes.filter(b=>b.checked).length;
+  boxes.forEach(b=>{b.disabled=!b.checked&&n>=2});
+});
+
+$('#check2').addEventListener('click',()=>{
+  const ids=[...document.querySelectorAll('input[name=ev]:checked')].map(b=>b.value).sort();
+  if(ids.length!==2){$('#fb2').innerHTML='<div class="fb bad">Lütfen tam olarak 2 kanıt seçin.</div>';return}
+  const key=ids.join(',');
+  if(h128(SALT+':2:'+ans.h+':'+key)===H_EV){
+    ans.ev=key;
+    document.querySelectorAll('#evopts input').forEach(i=>i.disabled=true);
+    $('#check2').disabled=true;
+    $('#fb2').innerHTML='<div class="fb ok"><strong>Doğru!</strong> 3. soruya geçebilirsiniz.</div>';
+    $('#p3').hidden=false;$('#in3').focus();
+  }else{
+    $('#fb2').innerHTML='<div class="fb bad">Seçtiğiniz kanıtlardan en az biri normal gürültü veya zayıf izdir. Tekrar deneyin.</div>';
+  }
+});
+
+$('#check3').addEventListener('click',()=>{
+  const v=norm($('#in3').value);
+  if(!v){$('#fb3').innerHTML='<div class="fb bad">Bir değer yazın.</div>';return}
+  if(h128(SALT+':3:'+v)===H_Q3){
+    ans.q3=v;
+    $('#in3').disabled=true;$('#check3').disabled=true;
+    $('#fb3').innerHTML=`<div class="fb ok"><strong>Doğru: ${v}.</strong> 4. soruya geçebilirsiniz.</div>`;
+    $('#p4').hidden=false;$('#in4').focus();
+  }else{
+    $('#fb3').innerHTML='<div class="fb bad">Eşleşmedi. İlgili sunucunun log satırlarını tekrar kontrol edin.</div>';
+  }
+});
+
+$('#check4').addEventListener('click',()=>{
+  const v=norm($('#in4').value);
+  if(!v){$('#fb4').innerHTML='<div class="fb bad">Bir değer yazın.</div>';return}
+  if(h128(SALT+':4:'+v)===H_Q4){
+    ans.q4=v;
+    $('#in4').disabled=true;$('#check4').disabled=true;
+    $('#fb4').innerHTML=`<div class="fb ok"><strong>Doğru: ${v}.</strong> Son soruya geçebilirsiniz.</div>`;
+    $('#ropts').innerHTML=RESP_OPTS.map(o=>`<label><input type="radio" name="rp" value="${o.id}"><span>${o.text}</span></label>`).join('');
+    $('#p5').hidden=false;$('#l5').focus();
+  }else{
+    $('#fb4').innerHTML='<div class="fb bad">Eşleşmedi. İlgili sunucunun log satırlarını tekrar kontrol edin.</div>';
+  }
+});
+
+$('#check5').addEventListener('click',()=>{
+  const r=document.querySelector('input[name=rp]:checked');
+  if(!r){$('#fb5').innerHTML='<div class="fb bad">Önce bir müdahale adımı seçin.</div>';return}
+  if(h128(SALT+':5:'+r.value)===H_Q5){
+    ans.q5=r.value;
+    document.querySelectorAll('#ropts input').forEach(i=>i.disabled=true);
+    $('#check5').disabled=true;
+    $('#fb5').innerHTML='<div class="fb ok"><strong>Tebrikler!</strong> 5 aşamalı SOC analizini başarıyla tamamladınız.</div>';
+    $('#why').hidden=false;
+    $('#why').innerHTML=decryptWhy(ENC_WHY, `${SALT}:why:${ans.h}:${ans.ev}:${ans.q3}:${ans.q4}:${ans.q5}`);
+  }else{
+    $('#fb5').innerHTML='<div class="fb bad">Bu adım doğru ilk müdahale değil. Delil kaybına yol açmadan tehdidi durduran seçeneği bulun.</div>';
+  }
+});
+})();
+</script>
+</body>
+</html>
