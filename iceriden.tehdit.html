@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOC Vaka Avı — İçeriden Tehdit ve Yetki Kötüye Kullanımı</title>
+<style>
+:root{
+  --bg:#edf0ec; --panel:#f8faf7; --ink:#1b2420; --muted:#56655d; --line:#cbd4cc;
+  --accent:#7f1d1d; --accent-ink:#ffffff; --ok:#1d7447; --bad:#b3261e;
+  --f-display:'Segoe UI','Arial Narrow',sans-serif;
+  --f-body:'Segoe UI',system-ui,-apple-system,sans-serif;
+  --f-mono:Consolas,ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#101412; --panel:#171d1a; --ink:#e3ebe5; --muted:#94a499; --line:#28332d;
+  --accent:#ef4444; --accent-ink:#1a0707; --ok:#5cc58a; --bad:#ff8078; color-scheme:dark}}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.55;margin:0;padding:20px 16px 48px}
+.wrap{max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1{font-family:var(--f-display);font-size:clamp(1.8rem,4.5vw,2.4rem);line-height:1.05;margin:0;text-transform:uppercase;letter-spacing:.01em}
+h2{font-family:var(--f-display);font-size:1.2rem;margin:0 0 8px;text-transform:uppercase;letter-spacing:.03em}
+p{margin:0 0 10px;max-width:74ch}
+header{border-bottom:2px solid var(--ink);padding-bottom:12px;display:flex;flex-wrap:wrap;gap:10px 16px;justify-content:space-between;align-items:flex-end}
+.panel{background:var(--panel);border:1px solid var(--line);padding:16px;min-width:0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.mono{font-family:var(--f-mono);font-size:12px}
+pre{font-family:var(--f-mono);font-size:11.8px;line-height:1.6;background:var(--bg);border:1px solid var(--line);padding:12px;overflow-x:auto;margin:0 0 10px}
+.sub{color:var(--muted)}
+.opts{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.opts label{display:flex;gap:10px;padding:8px 10px;border:1px solid var(--line);background:var(--bg);cursor:pointer;align-items:flex-start}
+.opts input{accent-color:var(--accent);margin-top:3px}
+.btn{background:var(--accent);color:var(--accent-ink);border:0;padding:8px 14px;font:inherit;font-weight:600;cursor:pointer;border-radius:3px}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.fb{padding:10px 12px;border-left:4px solid var(--line);background:var(--bg);margin-top:4px}
+.fb.ok{border-color:var(--ok)}.fb.bad{border-color:var(--bad)}
+.opts input:disabled+span{opacity:.55}
+ul{margin:0 0 10px;padding-left:20px}li{margin-bottom:5px;max-width:74ch}
+.note{font-size:12.5px;color:var(--muted)}
+#log{max-height:480px;overflow:auto}
+#log.big{max-height:none}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.controls select,.controls input[type=text],.txt{background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:7px 10px;font:inherit;border-radius:3px;min-width:0}
+.controls input[type=text]{flex:1 1 220px}
+.txt{width:100%;max-width:340px;font-family:var(--f-mono);margin-bottom:10px;display:block}
+#inv tr[tabindex]{cursor:pointer}
+#inv tr[tabindex]:hover,#inv tr.sel{background:var(--bg);outline:1px solid var(--accent);outline-offset:-1px}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+legend{font-family:var(--f-display);font-size:1.2rem;text-transform:uppercase;letter-spacing:.03em;padding:0;margin:0 0 8px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div>
+    <h1>İçeriden Tehdit ve Yetki Kötüye Kullanımı</h1>
+    <p class="note" style="margin:6px 0 0">Olay loglarını inceleyerek 5 aşamalı SOC analizini tamamlayın.</p>
+  </div>
+</header>
+
+<div class="panel">
+  <h2>Sunucu Envanteri</h2>
+  <div class="scroll"><table><thead><tr><th>Sunucu</th><th>IP Adresi</th><th>Rolü</th></tr></thead><tbody id="inv"></tbody></table></div>
+  <p class="note" style="margin:10px 0 4px"><strong>Baseline (Bilinen Normal Davranışlar):</strong></p>
+  <ul class="note" id="base" style="margin:0"></ul>
+</div>
+
+<div class="panel">
+  <h2>Birleşik SIEM Log Akışı</h2>
+  <p class="note">Kaynaklar: <code>auth</code>, <code>api</code>, <code>app</code>, <code>fw</code>, <code>dns</code>, <code>proc</code>. Sunucu satırına tıklayarak filtreleyebilirsiniz.</p>
+  <div class="controls">
+    <select id="fh" aria-label="Sunucuya göre filtrele"></select>
+    <select id="ft" aria-label="Log tipine göre filtrele">
+      <option value="">Tüm tipler</option>
+      <option value="auth">auth</option>
+      <option value="api">api</option>
+      <option value="app">app</option>
+      <option value="fw">fw</option>
+      <option value="dns">dns</option>
+      <option value="proc">proc</option>
+    </select>
+    <input type="text" id="q" placeholder="IP, kullanıcı, domain, komut veya metin ara">
+    <button class="btn ghost" id="clr" type="button">Temizle</button>
+    <button class="btn ghost" id="exp" type="button">Logu genişlet</button>
+  </div>
+  <p class="note" id="cnt" style="margin:0 0 8px"></p>
+  <pre id="log" tabindex="0"></pre>
+</div>
+
+<div class="panel">
+  <fieldset><legend>1. Hangi sunucu üzerinden yetkisiz toplu veri dışa aktarımı ve kişisel bulut yüklemesi yapılmıştır?</legend>
+  <div class="opts" id="opts"></div></fieldset>
+  <div class="row">
+    <button class="btn" id="check1" type="button">Cevabı kontrol et</button>
+    <button class="btn ghost" id="hint" type="button">İpucu</button>
+  </div>
+  <div id="fb1" style="margin-top:12px"></div>
+</div>
+
+<div class="panel" id="p2" hidden>
+  <form id="evform" onsubmit="return false">
+  <fieldset><legend id="l2" tabindex="-1">2. Tespitinizi doğrulayan en güçlü 2 kanıtı seçin</legend>
+  <p class="note">Tam olarak 2 şık seçin.</p>
+  <div class="opts" id="evopts"></div></fieldset>
+  <div class="row"><button class="btn" id="check2" type="button">Kanıtları kontrol et</button></div>
+  <div id="fb2" style="margin-top:12px"></div>
+  </form>
+</div>
+
+<div class="panel" id="p3" hidden>
+  <fieldset><legend id="l3" tabindex="-1">3. Yetkisiz bordro arşivlemesini gerçekleştiren kullanıcı hesabı nedir?</legend>
+  <p class="note">Loglardaki kullanıcı adını yazın.</p>
+  <input type="text" id="in3" class="txt" placeholder="Değeri yazın" autocomplete="off">
+  <button class="btn" id="check3" type="button">Kontrol et</button></fieldset>
+  <div id="fb3" style="margin-top:12px"></div>
+</div>
+
+<div class="panel" id="p4" hidden>
+  <fieldset><legend id="l4" tabindex="-1">4. Arşivin yüklendiği yasaklı harici IP adresi nedir?</legend>
+  <p class="note">Yalnızca IP adresini yazın.</p>
+  <input type="text" id="in4" class="txt" placeholder="Değeri yazın" autocomplete="off">
+  <button class="btn" id="check4" type="button">Kontrol et</button></fieldset>
+  <div id="fb4" style="margin-top:12px"></div>
+</div>
+
+<div class="panel" id="p5" hidden>
+  <fieldset><legend id="l5" tabindex="-1">5. Bu vakada SOC ekibinin atması gereken en doğru ilk müdahale adımı nedir?</legend>
+  <div class="opts" id="ropts"></div>
+  <button class="btn" id="check5" type="button">Tamamla</button></fieldset>
+  <div id="fb5" style="margin-top:12px"></div>
+</div>
+
+<div id="why" hidden></div>
+</div>
+
+<script>
+(function(){
+const SALT="soc2026_s2_p8m1";
+const H_HOST="4782689a0de539b6b63fb6f94aa54fc3";
+const H_EV="41afef14a6601edeac6a3098fa5cf597";
+const H_Q3="aa8ca89870c14060e76108d41e59c830";
+const H_Q4="1949544ec3a76345e9549d9001131da4";
+const H_Q5="ab630934f3821a03c2f2c43cb67b68d6";
+const ENC_WHY="2vjpkk57vsrIqFXO0XK3Tbedz8bwQIMVEaQ5+A8y2BDC3hj52f/G672oyjfuFlhD3EMzYKUrGdLku79KpX5oSvenIbYfsJ4SPZE1zw+Gtucw7LGhTlLY0xiK9st0nN7454/GWzv1A4oA27sp5jFhN/n0ZZrIWqL6WVr1tfUq/oPJpLt7DsEQuT0ftdF5GdGaRVNeoEcBMJqAY+imSkCyoiFxldxsq0ppwPEyx/Dza7C/V2RImEK5qnO1Uw/GD1/+XFq5eU2NhecZOKYk1l5yU1SQTYl9m3fPn5fYVHr3IMRLsvXRNBn7P3GA994/71ZqEHTnxz/4z/bcJ7/zXDrONxMLU2Rh5J1DyI6xWpJSNLiBR+d7eOXYWnKfZpp9+3h3MGyXgM63Aqw1QUbIEwVlUPWLJO0jTImW1gv/X4Lxs9XlFpBnckaQbZDDKeen0UdYVKmTZ4DNe/hYaD1eVeIb+g2rkA9QK8AAUSP6TA1c/VAZAIn0ESQDnB2q8IxhEChMqA==";
+const SERVERS=[{"id":"srv-hr01","ip":"10.90.10.11","role":"İK & Bordro Sunucusu"},{"id":"srv-fin01","ip":"10.90.10.14","role":"Finans Arşiv Sunucusu"},{"id":"srv-doc01","ip":"10.90.10.18","role":"Kurumsal Doküman Sunucusu"},{"id":"srv-mail02","ip":"10.90.10.22","role":"Posta Sunucusu"},{"id":"srv-bkp01","ip":"10.90.10.26","role":"Yedekleme Sunucusu"},{"id":"srv-sso02","ip":"10.90.10.30","role":"Kimlik Doğrulama Sunucusu"}];
+const BASELINE=["srv-fin01, gece 01:00–02:00 arasında onaylı denetim deposu audit-vault.sirket.local (10.90.10.95) adresine toplu rapor gönderir.","srv-bkp01, tüm sunuculardan gelen şifreli yedekleri 192.0.2.90:443 kurumsal bulut deposuna aktarır.","srv-doc01 üzerinde kullanıcıların toplu PDF indirmesi normaldir; ancak dış dosya paylaşım sitelerine yükleme yasaktır."];
+const EVIDENCE=[{"id":"e1","text":"srv-bkp01, 192.0.2.90:443 adresine 25–40 KB boyutlarında düzenli aktarım yaptı."},{"id":"e2","text":"srv-hr01 üzerinde mesai dışı saatte tüm personel bordro kayıtları (all_staff_payroll_2026.tar.gz) tek seferde arşivlendi."},{"id":"e3","text":"srv-fin01, audit-vault.sirket.local (10.90.10.95) adresine toplu finans raporu aktardı."},{"id":"e4","text":"srv-doc01 üzerinde kullanıcılar birden fazla PDF dokümanı indirdi."},{"id":"e5","text":"Arşivleme hemen sonrasında srv-hr01, yasaklı kişisel paylaşım sitesi personal-drop.example (203.0.113.55:443) adresine ~82 KB veri yükledi."},{"id":"e6","text":"srv-sso02 üzerinde 3 farklı kullanıcı hatalı parola sonrası başarılı giriş yaptı."}];
+const RESP_OPTS=[{"id":"r1","text":"srv-bkp01 yedekleme sunucusunu tamamen kapatmak."},{"id":"r2","text":"ik.admin hesabını derhal askıya almak, personal-drop.example (203.0.113.55) erişimini engellemek ve sızan bordro kapsamını denetlemek."},{"id":"r3","text":"Yalnızca emre.d kullanıcısının şifresini sıfırlamak."},{"id":"r4","text":"srv-fin01'in iç denetim deposuna erişimini kesmek."}];
+const HINTS=["srv-fin01 ve srv-bkp01 üzerindeki yüksek boyutlu transferler Baseline'da tanımlı onaylı hedeflere gidiyor.","Kişisel dosya paylaşım sitesine DNS sorgusu ve yüksek boyutlu çıkış yapan sunucuya odaklanın.","proc ve fw loglarında arşivleme komutu ardından dış yükleme yapan sunucuya bakın."];
+const EVENTS=[["srv-fin01","fw","01:15:05 fw   host=srv-fin01 10.90.10.14 > 10.90.10.32:8080 out=1135"],["srv-fin01","auth","01:15:05 auth host=srv-fin01 user=mehmet.t src=192.0.2.22 action=SESSION_OK mfa=passed"],["srv-hr01","app","01:15:06 app  host=srv-hr01 user=mehmet.t action=sync_cache ms=83"],["srv-bkp01","auth","01:15:08 auth host=srv-bkp01 user=canan.y src=192.0.2.10 action=SESSION_OK mfa=passed"],["srv-bkp01","app","01:15:11 app  host=srv-bkp01 user=zeynep.s action=read_view ms=29"],["srv-mail02","api","01:15:14 api  host=srv-mail02 src=10.90.40.11 method=GET path=/api/v1/status status=200 out=1653"],["srv-hr01","app","01:15:16 app  host=srv-hr01 user=mehmet.t action=health_ok ms=134"],["srv-bkp01","api","01:15:16 api  host=srv-bkp01 src=192.0.2.10 method=GET path=/api/v1/status status=200 out=1554"],["srv-doc01","app","01:15:18 app  host=srv-doc01 user=kerem.b action=list_items ms=115"],["srv-bkp01","auth","01:15:22 auth host=srv-bkp01 user=zeynep.s src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-bkp01","api","01:15:25 api  host=srv-bkp01 src=10.90.40.18 method=GET path=/api/v1/items status=200 out=983"],["srv-doc01","fw","01:15:26 fw   host=srv-doc01 10.90.10.18 > 10.90.10.5:5432 out=1440"],["srv-bkp01","api","01:15:30 api  host=srv-bkp01 src=10.90.40.35 method=GET path=/api/v1/status status=200 out=2638"],["srv-fin01","auth","01:15:34 auth host=srv-fin01 user=hakan.o src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-fin01","api","01:15:34 api  host=srv-fin01 src=192.0.2.22 method=GET path=/api/v1/status status=200 out=322"],["srv-bkp01","fw","01:15:40 fw   host=srv-bkp01 10.90.10.26 > 192.0.2.90:443 out=25000 note=offsite_backup"],["srv-mail02","fw","01:15:40 fw   host=srv-mail02 10.90.10.22 > 10.90.10.6:8080 out=664"],["srv-doc01","app","01:15:43 app  host=srv-doc01 user=hakan.o action=list_items ms=112"],["srv-mail02","app","01:15:45 app  host=srv-mail02 user=emre.d action=list_items ms=105"],["srv-doc01","fw","01:15:56 fw   host=srv-doc01 10.90.10.18 > 10.90.10.34:5432 out=1661"],["srv-doc01","app","01:16:02 app  host=srv-doc01 user=hakan.o action=list_items ms=174"],["srv-mail02","auth","01:16:08 auth host=srv-mail02 user=kerem.b src=10.90.40.18 action=SESSION_OK mfa=passed"],["srv-doc01","app","01:16:10 app  host=srv-doc01 user=zeynep.s action=read_view ms=151"],["srv-mail02","fw","01:16:17 fw   host=srv-mail02 10.90.10.22 > 10.90.10.6:6379 out=1352"],["srv-doc01","auth","01:16:18 auth host=srv-doc01 user=mehmet.t src=192.0.2.10 action=SESSION_OK mfa=passed"],["srv-bkp01","api","01:16:18 api  host=srv-bkp01 src=10.90.40.35 method=GET path=/api/v1/items status=200 out=1312"],["srv-fin01","fw","01:16:20 fw   host=srv-fin01 10.90.10.14 > 10.90.10.95:443 out=18000 dom=audit-vault.sirket.local"],["srv-bkp01","fw","01:16:26 fw   host=srv-bkp01 10.90.10.26 > 10.90.10.43:443 out=3520"],["srv-fin01","app","01:16:29 app  host=srv-fin01 user=canan.y action=read_view ms=173"],["srv-mail02","app","01:16:30 app  host=srv-mail02 user=canan.y action=list_items ms=108"],["srv-mail02","api","01:16:37 api  host=srv-mail02 src=10.90.40.11 method=GET path=/api/v1/metrics status=200 out=2327"],["srv-doc01","api","01:16:42 api  host=srv-doc01 src=192.0.2.22 method=GET path=/api/v1/metrics status=200 out=1784"],["srv-hr01","fw","01:16:43 fw   host=srv-hr01 10.90.10.11 > 10.90.10.11:5432 out=1225"],["srv-fin01","fw","01:16:51 fw   host=srv-fin01 10.90.10.14 > 10.90.10.42:8080 out=1807"],["srv-bkp01","fw","01:16:55 fw   host=srv-bkp01 10.90.10.26 > 192.0.2.90:443 out=27400 note=offsite_backup"],["srv-bkp01","fw","01:17:05 fw   host=srv-bkp01 10.90.10.26 > 10.90.10.9:8080 out=3633"],["srv-bkp01","app","01:17:11 app  host=srv-bkp01 user=kerem.b action=read_view ms=90"],["srv-fin01","app","01:17:13 app  host=srv-fin01 user=canan.y action=read_view ms=137"],["srv-bkp01","fw","01:17:17 fw   host=srv-bkp01 10.90.10.26 > 10.90.10.35:6379 out=2032"],["srv-bkp01","fw","01:17:19 fw   host=srv-bkp01 10.90.10.26 > 10.90.10.21:8080 out=4039"],["srv-sso02","api","01:17:23 api  host=srv-sso02 src=10.90.40.11 method=GET path=/api/v1/status status=200 out=2532"],["srv-sso02","auth","01:17:30 auth host=srv-sso02 user=emre.d src=10.90.40.18 action=BAD_PWD"],["srv-mail02","fw","01:17:30 fw   host=srv-mail02 10.90.10.22 > 10.90.10.37:6379 out=3182"],["srv-sso02","api","01:17:31 api  host=srv-sso02 src=192.0.2.10 method=GET path=/api/v1/metrics status=200 out=2216"],["srv-sso02","auth","01:17:33 auth host=srv-sso02 user=kerem.b src=10.90.40.35 action=SESSION_OK mfa=passed"],["srv-mail02","api","01:17:37 api  host=srv-mail02 src=10.90.40.11 method=GET path=/api/v1/items status=200 out=1319"],["srv-doc01","app","01:17:43 app  host=srv-doc01 user=mehmet.t action=read_view ms=160"],["srv-hr01","api","01:17:44 api  host=srv-hr01 src=10.90.40.27 method=GET path=/api/v1/metrics status=200 out=2070"],["srv-fin01","fw","01:17:45 fw   host=srv-fin01 10.90.10.14 > 10.90.10.95:443 out=19500 dom=audit-vault.sirket.local"],["srv-doc01","auth","01:17:47 auth host=srv-doc01 user=emre.d src=10.90.40.11 action=SESSION_OK mfa=passed"],["srv-fin01","fw","01:17:49 fw   host=srv-fin01 10.90.10.14 > 10.90.10.21:5432 out=2137"],["srv-sso02","auth","01:17:50 auth host=srv-sso02 user=emre.d src=10.90.40.18 action=BAD_PWD"],["srv-mail02","api","01:17:51 api  host=srv-mail02 src=192.0.2.10 method=GET path=/api/v1/metrics status=200 out=988"],["srv-bkp01","api","01:17:52 api  host=srv-bkp01 src=10.90.40.18 method=GET path=/api/v1/status status=200 out=2656"],["srv-sso02","fw","01:17:57 fw   host=srv-sso02 10.90.10.30 > 10.90.10.42:5432 out=2990"],["srv-hr01","fw","01:17:58 fw   host=srv-hr01 10.90.10.11 > 10.90.10.38:443 out=1480"],["srv-mail02","app","01:18:00 app  host=srv-mail02 user=hakan.o action=health_ok ms=147"],["srv-mail02","auth","01:18:00 auth host=srv-mail02 user=zeynep.s src=192.0.2.10 action=SESSION_OK mfa=passed"],["srv-sso02","app","01:18:06 app  host=srv-sso02 user=mehmet.t action=health_ok ms=144"],["srv-fin01","api","01:18:07 api  host=srv-fin01 src=192.0.2.22 method=GET path=/api/v1/status status=200 out=665"],["srv-bkp01","fw","01:18:10 fw   host=srv-bkp01 10.90.10.26 > 192.0.2.90:443 out=29800 note=offsite_backup"],["srv-sso02","auth","01:18:10 auth host=srv-sso02 user=emre.d src=10.90.40.18 action=BAD_PWD"],["srv-hr01","auth","01:18:10 auth host=srv-hr01 user=kerem.b src=10.90.40.35 action=SESSION_OK mfa=passed"],["srv-mail02","auth","01:18:11 auth host=srv-mail02 user=zeynep.s src=192.0.2.22 action=SESSION_OK mfa=passed"],["srv-bkp01","app","01:18:13 app  host=srv-bkp01 user=mehmet.t action=health_ok ms=122"],["srv-fin01","app","01:18:15 app  host=srv-fin01 user=kerem.b action=sync_cache ms=141"],["srv-doc01","app","01:18:15 app  host=srv-doc01 user=hakan.o action=sync_cache ms=107"],["srv-mail02","fw","01:18:20 fw   host=srv-mail02 10.90.10.22 > 10.90.10.35:8080 out=3712"],["srv-sso02","auth","01:18:30 auth host=srv-sso02 user=emre.d src=10.90.40.18 action=BAD_PWD"],["srv-hr01","auth","01:18:30 auth host=srv-hr01 user=ik.admin src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-doc01","api","01:18:35 api  host=srv-doc01 src=10.90.40.35 method=GET path=/api/v1/items status=200 out=1045"],["srv-mail02","app","01:18:45 app  host=srv-mail02 user=zeynep.s action=read_view ms=115"],["srv-sso02","app","01:18:45 app  host=srv-sso02 user=ayse.k action=read_view ms=112"],["srv-mail02","api","01:18:47 api  host=srv-mail02 src=10.90.40.18 method=GET path=/api/v1/items status=200 out=873"],["srv-hr01","app","01:18:55 app  host=srv-hr01 user=kerem.b action=sync_cache ms=110"],["srv-hr01","fw","01:18:57 fw   host=srv-hr01 10.90.10.11 > 10.90.10.22:443 out=2587"],["srv-doc01","app","01:18:59 app  host=srv-doc01 user=ayse.k action=read_view ms=19"],["srv-mail02","auth","01:19:00 auth host=srv-mail02 user=hakan.o src=192.0.2.10 action=SESSION_OK mfa=passed"],["srv-mail02","app","01:19:02 app  host=srv-mail02 user=kerem.b action=list_items ms=117"],["srv-doc01","api","01:19:03 api  host=srv-doc01 src=10.90.40.18 method=GET path=/api/v1/metrics status=200 out=1901"],["srv-hr01","proc","01:19:05 proc host=srv-hr01 user=ik.admin cmd=\"tar -czf /tmp/all_staff_payroll_2026.tar.gz /srv/hr/payroll/\""],["srv-hr01","api","01:19:09 api  host=srv-hr01 src=10.90.40.11 method=GET path=/api/v1/status status=200 out=857"],["srv-fin01","app","01:19:09 app  host=srv-fin01 user=mehmet.t action=list_items ms=23"],["srv-sso02","api","01:19:09 api  host=srv-sso02 src=10.90.40.27 method=GET path=/api/v1/metrics status=200 out=2143"],["srv-fin01","fw","01:19:10 fw   host=srv-fin01 10.90.10.14 > 10.90.10.95:443 out=21000 dom=audit-vault.sirket.local"],["srv-doc01","auth","01:19:12 auth host=srv-doc01 user=hakan.o src=192.0.2.10 action=SESSION_OK mfa=passed"],["srv-doc01","fw","01:19:13 fw   host=srv-doc01 10.90.10.18 > 10.90.10.41:443 out=989"],["srv-fin01","app","01:19:15 app  host=srv-fin01 user=canan.y action=health_ok ms=87"],["srv-bkp01","app","01:19:23 app  host=srv-bkp01 user=mehmet.t action=list_items ms=88"],["srv-bkp01","fw","01:19:25 fw   host=srv-bkp01 10.90.10.26 > 192.0.2.90:443 out=32200 note=offsite_backup"],["srv-doc01","auth","01:19:25 auth host=srv-doc01 user=hakan.o src=10.90.40.11 action=SESSION_OK mfa=passed"],["srv-bkp01","app","01:19:33 app  host=srv-bkp01 user=hakan.o action=health_ok ms=94"],["srv-hr01","app","01:19:34 app  host=srv-hr01 user=hakan.o action=sync_cache ms=12"],["srv-sso02","app","01:19:36 app  host=srv-sso02 user=canan.y action=list_items ms=63"],["srv-hr01","fw","01:19:45 fw   host=srv-hr01 10.90.10.11 > 10.90.10.32:8080 out=1572"],["srv-hr01","dns","01:19:48 dns  host=srv-hr01 q=personal-drop.example rc=NOERROR 203.0.113.55"],["srv-mail02","fw","01:19:51 fw   host=srv-mail02 10.90.10.22 > 10.90.10.26:6379 out=3858"],["srv-bkp01","auth","01:19:53 auth host=srv-bkp01 user=kerem.b src=10.90.40.11 action=SESSION_OK mfa=passed"],["srv-hr01","fw","01:19:55 fw   host=srv-hr01 10.90.10.11 > 203.0.113.55:443 out=44200 dom=personal-drop.example"],["srv-mail02","fw","01:19:59 fw   host=srv-mail02 10.90.10.22 > 10.90.10.34:6379 out=913"],["srv-sso02","api","01:20:03 api  host=srv-sso02 src=10.90.40.35 method=GET path=/api/v1/items status=200 out=1283"],["srv-bkp01","api","01:20:04 api  host=srv-bkp01 src=10.90.40.27 method=GET path=/api/v1/status status=200 out=1853"],["srv-mail02","api","01:20:08 api  host=srv-mail02 src=10.90.40.27 method=GET path=/api/v1/items status=200 out=1036"],["srv-fin01","api","01:20:09 api  host=srv-fin01 src=192.0.2.10 method=GET path=/api/v1/metrics status=200 out=2543"],["srv-hr01","api","01:20:14 api  host=srv-hr01 src=10.90.40.35 method=GET path=/api/v1/items status=200 out=1846"],["srv-doc01","api","01:20:14 api  host=srv-doc01 src=10.90.40.11 method=GET path=/api/v1/metrics status=200 out=746"],["srv-doc01","api","01:20:14 api  host=srv-doc01 src=10.90.40.35 method=GET path=/api/v1/status status=200 out=1238"],["srv-hr01","app","01:20:16 app  host=srv-hr01 user=kerem.b action=read_view ms=92"],["srv-doc01","fw","01:20:21 fw   host=srv-doc01 10.90.10.18 > 10.90.10.43:5432 out=1219"],["srv-doc01","auth","01:20:22 auth host=srv-doc01 user=canan.y src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-mail02","fw","01:20:23 fw   host=srv-mail02 10.90.10.22 > 10.90.10.6:443 out=2624"],["srv-fin01","app","01:20:25 app  host=srv-fin01 user=mehmet.t action=read_view ms=51"],["srv-sso02","fw","01:20:28 fw   host=srv-sso02 10.90.10.30 > 10.90.10.33:6379 out=1440"],["srv-sso02","app","01:20:31 app  host=srv-sso02 user=hakan.o action=read_view ms=59"],["srv-hr01","fw","01:20:32 fw   host=srv-hr01 10.90.10.11 > 203.0.113.55:443 out=38100 dom=personal-drop.example"],["srv-hr01","fw","01:20:34 fw   host=srv-hr01 10.90.10.11 > 10.90.10.42:5432 out=842"],["srv-fin01","fw","01:20:35 fw   host=srv-fin01 10.90.10.14 > 10.90.10.95:443 out=22500 dom=audit-vault.sirket.local"],["srv-mail02","app","01:20:36 app  host=srv-mail02 user=zeynep.s action=sync_cache ms=38"],["srv-sso02","fw","01:20:37 fw   host=srv-sso02 10.90.10.30 > 10.90.10.15:5432 out=2252"],["srv-sso02","auth","01:20:39 auth host=srv-sso02 user=mehmet.t src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-bkp01","fw","01:20:40 fw   host=srv-bkp01 10.90.10.26 > 192.0.2.90:443 out=34600 note=offsite_backup"],["srv-sso02","app","01:20:41 app  host=srv-sso02 user=emre.d action=health_ok ms=29"],["srv-hr01","api","01:20:50 api  host=srv-hr01 src=192.0.2.22 method=GET path=/api/v1/metrics status=200 out=666"],["srv-fin01","auth","01:20:52 auth host=srv-fin01 user=hakan.o src=10.90.40.35 action=SESSION_OK mfa=passed"],["srv-fin01","app","01:20:54 app  host=srv-fin01 user=canan.y action=list_items ms=84"],["srv-sso02","app","01:20:54 app  host=srv-sso02 user=emre.d action=sync_cache ms=123"],["srv-hr01","app","01:20:58 app  host=srv-hr01 user=ayse.k action=sync_cache ms=135"],["srv-hr01","proc","01:21:00 proc host=srv-hr01 user=ik.admin cmd=\"rm -f /tmp/all_staff_payroll_2026.tar.gz\""],["srv-sso02","auth","01:21:07 auth host=srv-sso02 user=mehmet.t src=10.90.40.11 action=SESSION_OK mfa=passed"],["srv-doc01","app","01:21:08 app  host=srv-doc01 user=zeynep.s action=read_view ms=46"],["srv-mail02","api","01:21:10 api  host=srv-mail02 src=10.90.40.11 method=GET path=/api/v1/status status=200 out=813"],["srv-fin01","fw","01:21:16 fw   host=srv-fin01 10.90.10.14 > 10.90.10.43:6379 out=2106"],["srv-hr01","auth","01:21:17 auth host=srv-hr01 user=kerem.b src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-bkp01","fw","01:21:21 fw   host=srv-bkp01 10.90.10.26 > 10.90.10.36:6379 out=3246"],["srv-hr01","app","01:21:25 app  host=srv-hr01 user=zeynep.s action=list_items ms=134"],["srv-sso02","app","01:21:25 app  host=srv-sso02 user=emre.d action=list_items ms=60"],["srv-doc01","fw","01:21:26 fw   host=srv-doc01 10.90.10.18 > 10.90.10.20:8080 out=1312"],["srv-doc01","app","01:21:27 app  host=srv-doc01 user=mehmet.t action=health_ok ms=91"],["srv-mail02","app","01:21:37 app  host=srv-mail02 user=zeynep.s action=sync_cache ms=59"],["srv-doc01","app","01:21:44 app  host=srv-doc01 user=canan.y action=sync_cache ms=143"],["srv-doc01","api","01:21:44 api  host=srv-doc01 src=192.0.2.22 method=GET path=/api/v1/items status=200 out=2442"],["srv-doc01","fw","01:21:45 fw   host=srv-doc01 10.90.10.18 > 10.90.10.9:8080 out=3020"],["srv-bkp01","fw","01:21:55 fw   host=srv-bkp01 10.90.10.26 > 192.0.2.90:443 out=37000 note=offsite_backup"],["srv-fin01","auth","01:21:56 auth host=srv-fin01 user=kerem.b src=10.90.40.18 action=SESSION_OK mfa=passed"],["srv-fin01","fw","01:22:00 fw   host=srv-fin01 10.90.10.14 > 10.90.10.95:443 out=24000 dom=audit-vault.sirket.local"],["srv-fin01","auth","01:22:05 auth host=srv-fin01 user=zeynep.s src=10.90.40.18 action=SESSION_OK mfa=passed"],["srv-fin01","api","01:22:07 api  host=srv-fin01 src=192.0.2.22 method=GET path=/api/v1/items status=200 out=687"],["srv-hr01","api","01:22:08 api  host=srv-hr01 src=192.0.2.10 method=GET path=/api/v1/status status=200 out=1794"],["srv-fin01","api","01:22:09 api  host=srv-fin01 src=10.90.40.27 method=GET path=/api/v1/status status=200 out=2622"],["srv-hr01","app","01:22:10 app  host=srv-hr01 user=zeynep.s action=read_view ms=101"],["srv-sso02","auth","01:22:11 auth host=srv-sso02 user=emre.d src=10.90.40.35 action=SESSION_OK mfa=passed"],["srv-fin01","api","01:22:13 api  host=srv-fin01 src=10.90.40.11 method=GET path=/api/v1/metrics status=200 out=789"],["srv-fin01","api","01:22:13 api  host=srv-fin01 src=10.90.40.11 method=GET path=/api/v1/metrics status=200 out=2564"],["srv-hr01","api","01:22:17 api  host=srv-hr01 src=10.90.40.35 method=GET path=/api/v1/metrics status=200 out=1886"],["srv-sso02","auth","01:22:18 auth host=srv-sso02 user=kerem.b src=10.90.40.18 action=SESSION_OK mfa=passed"],["srv-fin01","auth","01:22:28 auth host=srv-fin01 user=zeynep.s src=192.0.2.22 action=SESSION_OK mfa=passed"],["srv-hr01","fw","01:22:33 fw   host=srv-hr01 10.90.10.11 > 10.90.10.47:8080 out=2734"],["srv-sso02","app","01:22:39 app  host=srv-sso02 user=canan.y action=health_ok ms=105"],["srv-hr01","api","01:22:43 api  host=srv-hr01 src=10.90.40.27 method=GET path=/api/v1/status status=200 out=1455"],["srv-mail02","app","01:22:45 app  host=srv-mail02 user=kerem.b action=sync_cache ms=75"],["srv-bkp01","api","01:22:51 api  host=srv-bkp01 src=10.90.40.35 method=GET path=/api/v1/metrics status=200 out=1467"],["srv-doc01","fw","01:23:06 fw   host=srv-doc01 10.90.10.18 > 10.90.10.39:8080 out=3833"],["srv-mail02","app","01:23:14 app  host=srv-mail02 user=canan.y action=read_view ms=137"],["srv-fin01","auth","01:23:16 auth host=srv-fin01 user=hakan.o src=192.0.2.22 action=SESSION_OK mfa=passed"],["srv-sso02","api","01:23:19 api  host=srv-sso02 src=192.0.2.22 method=GET path=/api/v1/items status=200 out=2241"],["srv-fin01","auth","01:23:28 auth host=srv-fin01 user=ayse.k src=10.90.40.35 action=SESSION_OK mfa=passed"],["srv-mail02","app","01:23:28 app  host=srv-mail02 user=kerem.b action=list_items ms=174"],["srv-hr01","fw","01:23:40 fw   host=srv-hr01 10.90.10.11 > 10.90.10.47:443 out=2356"],["srv-bkp01","auth","01:23:47 auth host=srv-bkp01 user=canan.y src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-fin01","app","01:23:48 app  host=srv-fin01 user=ayse.k action=read_view ms=16"],["srv-sso02","app","01:23:50 app  host=srv-sso02 user=hakan.o action=health_ok ms=176"],["srv-sso02","api","01:23:55 api  host=srv-sso02 src=10.90.40.27 method=GET path=/api/v1/metrics status=200 out=623"],["srv-doc01","auth","01:23:56 auth host=srv-doc01 user=emre.d src=10.90.40.35 action=SESSION_OK mfa=passed"],["srv-mail02","auth","01:24:00 auth host=srv-mail02 user=kerem.b src=10.90.40.35 action=SESSION_OK mfa=passed"],["srv-bkp01","app","01:24:09 app  host=srv-bkp01 user=canan.y action=sync_cache ms=23"],["srv-bkp01","app","01:24:10 app  host=srv-bkp01 user=canan.y action=sync_cache ms=106"],["srv-mail02","api","01:24:18 api  host=srv-mail02 src=10.90.40.18 method=GET path=/api/v1/status status=200 out=2562"],["srv-mail02","api","01:24:20 api  host=srv-mail02 src=10.90.40.11 method=GET path=/api/v1/items status=200 out=1967"],["srv-fin01","fw","01:24:24 fw   host=srv-fin01 10.90.10.14 > 10.90.10.38:8080 out=1745"],["srv-sso02","fw","01:24:25 fw   host=srv-sso02 10.90.10.30 > 10.90.10.38:443 out=1424"],["srv-hr01","auth","01:24:34 auth host=srv-hr01 user=hakan.o src=10.90.40.35 action=SESSION_OK mfa=passed"],["srv-hr01","api","01:24:37 api  host=srv-hr01 src=192.0.2.10 method=GET path=/api/v1/metrics status=200 out=1732"],["srv-sso02","app","01:24:43 app  host=srv-sso02 user=ayse.k action=sync_cache ms=128"],["srv-bkp01","app","01:24:44 app  host=srv-bkp01 user=hakan.o action=list_items ms=113"],["srv-doc01","fw","01:24:49 fw   host=srv-doc01 10.90.10.18 > 10.90.10.15:8080 out=2579"],["srv-hr01","fw","01:24:50 fw   host=srv-hr01 10.90.10.11 > 10.90.10.37:5432 out=1122"],["srv-sso02","app","01:24:50 app  host=srv-sso02 user=zeynep.s action=sync_cache ms=65"],["srv-bkp01","fw","01:24:53 fw   host=srv-bkp01 10.90.10.26 > 10.90.10.13:5432 out=1504"]];
+
+function m32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function h128(str){
+  let h1=0xdeadbeef,h2=0x41c6ce57,h3=0x9e3779b9,h4=0x85ebca6b;
+  for(let r=0;r<2000;r++){
+    for(let i=0;i<str.length;i++){
+      const c=str.charCodeAt(i)^r;
+      h1=Math.imul(h1^c,2654435761);
+      h2=Math.imul(h2^c,1597334677);
+      h3=Math.imul(h3^(c+h1),2246822519);
+      h4=Math.imul(h4^(c+h2),3266489917);
+    }
+    h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);
+    h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h3^(h3>>>13),3266489909);
+    h3=Math.imul(h3^(h3>>>16),2246822507)^Math.imul(h4^(h4>>>13),3266489909);
+    h4=Math.imul(h4^(h4>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+  }
+  return [h1,h2,h3,h4].map(x=>(x>>>0).toString(16).padStart(8,'0')).join('');
+}
+function decryptWhy(b64,keyStr){
+  const bin=atob(b64),bytes=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  const kh=h128(keyStr),R=m32(parseInt(kh.slice(0,8),16)^parseInt(kh.slice(8,16),16));
+  const out=new Uint8Array(bytes.length);
+  for(let i=0;i<bytes.length;i++)out[i]=bytes[i]^Math.floor(R()*256);
+  return new TextDecoder('utf-8').decode(out);
+}
+function norm(v){return v.trim().toLowerCase().replace(/:\d+$/,'').replace(/^(user|key|tok|file|bucket)=/,'').replace(/^.*[\\/]/,'')}
+
+const $=s=>document.querySelector(s);
+let hintN=0, ans={h:"",ev:"",q3:"",q4:"",q5:""};
+
+function renderLog(){
+  const h=$('#fh').value,t=$('#ft').value,q=$('#q').value.trim().toLowerCase();
+  const f=EVENTS.filter(e=>(!h||e[0]===h)&&(!t||e[1]===t)&&(!q||e[2].toLowerCase().includes(q)));
+  $('#log').innerHTML=f.length?f.map(e=>`<span class="${e[1]==='dns'?'sub':''}">${e[2].replace(/</g,'&lt;')}</span>`).join('\n'):'Filtreye uyan kayıt yok.';
+  $('#cnt').textContent=`${EVENTS.length} kayıttan ${f.length} tanesi gösteriliyor`;
+  document.querySelectorAll('#inv tr').forEach(tr=>tr.classList.toggle('sel',!!h&&tr.dataset.id===h));
+}
+
+$('#inv').innerHTML=SERVERS.map(s=>`<tr tabindex="0" data-id="${s.id}"><td class="mono">${s.id}</td><td class="mono">${s.ip}</td><td>${s.role}</td></tr>`).join('');
+$('#base').innerHTML=BASELINE.map(b=>`<li>${b}</li>`).join('');
+$('#fh').innerHTML='<option value="">Tüm sunucular</option>'+SERVERS.map(s=>`<option value="${s.id}">${s.id} (${s.ip})</option>`).join('');
+$('#opts').innerHTML=SERVERS.map(s=>`<label><input type="radio" name="h" value="${s.id}"><span><span class="mono">${s.id}</span> <span class="note">${s.ip} — ${s.role}</span></span></label>`).join('');
+renderLog();
+
+$('#inv').addEventListener('click',e=>{const tr=e.target.closest('tr');if(tr){$('#fh').value=$('#fh').value===tr.dataset.id?'':tr.dataset.id;renderLog()}});
+$('#fh').addEventListener('change',renderLog);
+$('#ft').addEventListener('change',renderLog);
+$('#q').addEventListener('input',renderLog);
+$('#clr').addEventListener('click',()=>{$('#fh').value='';$('#ft').value='';$('#q').value='';renderLog()});
+$('#exp').addEventListener('click',()=>{const b=$('#log').classList.toggle('big');$('#exp').textContent=b?'Logu daralt':'Logu genişlet'});
+$('#hint').addEventListener('click',()=>{$('#fb1').innerHTML=`<div class="fb">${HINTS[hintN]}</div>`;hintN=Math.min(hintN+1,HINTS.length-1)});
+
+$('#check1').addEventListener('click',()=>{
+  const r=document.querySelector('input[name=h]:checked');
+  if(!r){$('#fb1').innerHTML='<div class="fb bad">Önce bir sunucu seçin.</div>';return}
+  if(h128(SALT+':1:'+r.value)===H_HOST){
+    ans.h=r.value;
+    document.querySelectorAll('#opts input').forEach(i=>i.disabled=true);
+    $('#check1').disabled=true;
+    $('#fb1').innerHTML=`<div class="fb ok"><strong>Doğru: ${r.value}.</strong> 2. soruya geçebilirsiniz.</div>`;
+    $('#evopts').innerHTML=EVIDENCE.map(o=>`<label><input type="checkbox" name="ev" value="${o.id}"><span>${o.text}</span></label>`).join('');
+    $('#p2').hidden=false;$('#l2').focus();
+  }else{
+    $('#fb1').innerHTML=`<div class="fb bad"><strong>${r.value} değil.</strong> Baseline maddelerini ve loglardaki bağlamı tekrar kontrol edin.</div>`;
+  }
+});
+
+$('#evform').addEventListener('change',()=>{
+  const boxes=[...document.querySelectorAll('input[name=ev]')],n=boxes.filter(b=>b.checked).length;
+  boxes.forEach(b=>{b.disabled=!b.checked&&n>=2});
+});
+
+$('#check2').addEventListener('click',()=>{
+  const ids=[...document.querySelectorAll('input[name=ev]:checked')].map(b=>b.value).sort();
+  if(ids.length!==2){$('#fb2').innerHTML='<div class="fb bad">Lütfen tam olarak 2 kanıt seçin.</div>';return}
+  const key=ids.join(',');
+  if(h128(SALT+':2:'+ans.h+':'+key)===H_EV){
+    ans.ev=key;
+    document.querySelectorAll('#evopts input').forEach(i=>i.disabled=true);
+    $('#check2').disabled=true;
+    $('#fb2').innerHTML='<div class="fb ok"><strong>Doğru!</strong> 3. soruya geçebilirsiniz.</div>';
+    $('#p3').hidden=false;$('#in3').focus();
+  }else{
+    $('#fb2').innerHTML='<div class="fb bad">Seçtiğiniz kanıtlardan en az biri normal gürültü veya zayıf izdir. Tekrar deneyin.</div>';
+  }
+});
+
+$('#check3').addEventListener('click',()=>{
+  const v=norm($('#in3').value);
+  if(!v){$('#fb3').innerHTML='<div class="fb bad">Bir değer yazın.</div>';return}
+  if(h128(SALT+':3:'+v)===H_Q3){
+    ans.q3=v;
+    $('#in3').disabled=true;$('#check3').disabled=true;
+    $('#fb3').innerHTML=`<div class="fb ok"><strong>Doğru: ${v}.</strong> 4. soruya geçebilirsiniz.</div>`;
+    $('#p4').hidden=false;$('#in4').focus();
+  }else{
+    $('#fb3').innerHTML='<div class="fb bad">Eşleşmedi. İlgili sunucunun log satırlarını tekrar kontrol edin.</div>';
+  }
+});
+
+$('#check4').addEventListener('click',()=>{
+  const v=norm($('#in4').value);
+  if(!v){$('#fb4').innerHTML='<div class="fb bad">Bir değer yazın.</div>';return}
+  if(h128(SALT+':4:'+v)===H_Q4){
+    ans.q4=v;
+    $('#in4').disabled=true;$('#check4').disabled=true;
+    $('#fb4').innerHTML=`<div class="fb ok"><strong>Doğru: ${v}.</strong> Son soruya geçebilirsiniz.</div>`;
+    $('#ropts').innerHTML=RESP_OPTS.map(o=>`<label><input type="radio" name="rp" value="${o.id}"><span>${o.text}</span></label>`).join('');
+    $('#p5').hidden=false;$('#l5').focus();
+  }else{
+    $('#fb4').innerHTML='<div class="fb bad">Eşleşmedi. İlgili sunucunun log satırlarını tekrar kontrol edin.</div>';
+  }
+});
+
+$('#check5').addEventListener('click',()=>{
+  const r=document.querySelector('input[name=rp]:checked');
+  if(!r){$('#fb5').innerHTML='<div class="fb bad">Önce bir müdahale adımı seçin.</div>';return}
+  if(h128(SALT+':5:'+r.value)===H_Q5){
+    ans.q5=r.value;
+    document.querySelectorAll('#ropts input').forEach(i=>i.disabled=true);
+    $('#check5').disabled=true;
+    $('#fb5').innerHTML='<div class="fb ok"><strong>Tebrikler!</strong> 5 aşamalı SOC analizini başarıyla tamamladınız.</div>';
+    $('#why').hidden=false;
+    $('#why').innerHTML=decryptWhy(ENC_WHY, `${SALT}:why:${ans.h}:${ans.ev}:${ans.q3}:${ans.q4}:${ans.q5}`);
+  }else{
+    $('#fb5').innerHTML='<div class="fb bad">Bu adım doğru ilk müdahale değil. Delil kaybına yol açmadan tehdidi durduran seçeneği bulun.</div>';
+  }
+});
+})();
+</script>
+</body>
+</html>
