@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOC Vaka Avı — Yerleşik Araçlarla Yatay Hareket</title>
+<style>
+:root{
+  --bg:#edf0ec; --panel:#f8faf7; --ink:#1b2420; --muted:#56655d; --line:#cbd4cc;
+  --accent:#7f1d1d; --accent-ink:#ffffff; --ok:#1d7447; --bad:#b3261e;
+  --f-display:'Segoe UI','Arial Narrow',sans-serif;
+  --f-body:'Segoe UI',system-ui,-apple-system,sans-serif;
+  --f-mono:Consolas,ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#101412; --panel:#171d1a; --ink:#e3ebe5; --muted:#94a499; --line:#28332d;
+  --accent:#ef4444; --accent-ink:#1a0707; --ok:#5cc58a; --bad:#ff8078; color-scheme:dark}}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.55;margin:0;padding:20px 16px 48px}
+.wrap{max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1{font-family:var(--f-display);font-size:clamp(1.8rem,4.5vw,2.4rem);line-height:1.05;margin:0;text-transform:uppercase;letter-spacing:.01em}
+h2{font-family:var(--f-display);font-size:1.2rem;margin:0 0 8px;text-transform:uppercase;letter-spacing:.03em}
+p{margin:0 0 10px;max-width:74ch}
+header{border-bottom:2px solid var(--ink);padding-bottom:12px;display:flex;flex-wrap:wrap;gap:10px 16px;justify-content:space-between;align-items:flex-end}
+.panel{background:var(--panel);border:1px solid var(--line);padding:16px;min-width:0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.mono{font-family:var(--f-mono);font-size:12px}
+pre{font-family:var(--f-mono);font-size:11.8px;line-height:1.6;background:var(--bg);border:1px solid var(--line);padding:12px;overflow-x:auto;margin:0 0 10px}
+.sub{color:var(--muted)}
+.opts{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.opts label{display:flex;gap:10px;padding:8px 10px;border:1px solid var(--line);background:var(--bg);cursor:pointer;align-items:flex-start}
+.opts input{accent-color:var(--accent);margin-top:3px}
+.btn{background:var(--accent);color:var(--accent-ink);border:0;padding:8px 14px;font:inherit;font-weight:600;cursor:pointer;border-radius:3px}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.fb{padding:10px 12px;border-left:4px solid var(--line);background:var(--bg);margin-top:4px}
+.fb.ok{border-color:var(--ok)}.fb.bad{border-color:var(--bad)}
+.opts input:disabled+span{opacity:.55}
+ul{margin:0 0 10px;padding-left:20px}li{margin-bottom:5px;max-width:74ch}
+.note{font-size:12.5px;color:var(--muted)}
+#log{max-height:480px;overflow:auto}
+#log.big{max-height:none}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.controls select,.controls input[type=text],.txt{background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:7px 10px;font:inherit;border-radius:3px;min-width:0}
+.controls input[type=text]{flex:1 1 220px}
+.txt{width:100%;max-width:340px;font-family:var(--f-mono);margin-bottom:10px;display:block}
+#inv tr[tabindex]{cursor:pointer}
+#inv tr[tabindex]:hover,#inv tr.sel{background:var(--bg);outline:1px solid var(--accent);outline-offset:-1px}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+legend{font-family:var(--f-display);font-size:1.2rem;text-transform:uppercase;letter-spacing:.03em;padding:0;margin:0 0 8px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div>
+    <h1>Yerleşik Araçlarla Yatay Hareket</h1>
+    <p class="note" style="margin:6px 0 0">Olay loglarını inceleyerek 5 aşamalı SOC analizini tamamlayın.</p>
+  </div>
+</header>
+
+<div class="panel">
+  <h2>Sunucu Envanteri</h2>
+  <div class="scroll"><table><thead><tr><th>Sunucu</th><th>IP Adresi</th><th>Rolü</th></tr></thead><tbody id="inv"></tbody></table></div>
+  <p class="note" style="margin:10px 0 4px"><strong>Baseline (Bilinen Normal Davranışlar):</strong></p>
+  <ul class="note" id="base" style="margin:0"></ul>
+</div>
+
+<div class="panel">
+  <h2>Birleşik SIEM Log Akışı</h2>
+  <p class="note">Kaynaklar: <code>auth</code>, <code>api</code>, <code>app</code>, <code>fw</code>, <code>dns</code>, <code>proc</code>. Sunucu satırına tıklayarak filtreleyebilirsiniz.</p>
+  <div class="controls">
+    <select id="fh" aria-label="Sunucuya göre filtrele"></select>
+    <select id="ft" aria-label="Log tipine göre filtrele">
+      <option value="">Tüm tipler</option>
+      <option value="auth">auth</option>
+      <option value="api">api</option>
+      <option value="app">app</option>
+      <option value="fw">fw</option>
+      <option value="dns">dns</option>
+      <option value="proc">proc</option>
+    </select>
+    <input type="text" id="q" placeholder="IP, kullanıcı, domain, komut veya metin ara">
+    <button class="btn ghost" id="clr" type="button">Temizle</button>
+    <button class="btn ghost" id="exp" type="button">Logu genişlet</button>
+  </div>
+  <p class="note" id="cnt" style="margin:0 0 8px"></p>
+  <pre id="log" tabindex="0"></pre>
+</div>
+
+<div class="panel">
+  <fieldset><legend>1. Hangi sunucu yetkisiz uzak yürütme ve iç ağ yatay hareketi için sıçrama noktası olarak kullanılmıştır?</legend>
+  <div class="opts" id="opts"></div></fieldset>
+  <div class="row">
+    <button class="btn" id="check1" type="button">Cevabı kontrol et</button>
+    <button class="btn ghost" id="hint" type="button">İpucu</button>
+  </div>
+  <div id="fb1" style="margin-top:12px"></div>
+</div>
+
+<div class="panel" id="p2" hidden>
+  <form id="evform" onsubmit="return false">
+  <fieldset><legend id="l2" tabindex="-1">2. Tespitinizi doğrulayan en güçlü 2 kanıtı seçin</legend>
+  <p class="note">Tam olarak 2 şık seçin.</p>
+  <div class="opts" id="evopts"></div></fieldset>
+  <div class="row"><button class="btn" id="check2" type="button">Kanıtları kontrol et</button></div>
+  <div id="fb2" style="margin-top:12px"></div>
+  </form>
+</div>
+
+<div class="panel" id="p3" hidden>
+  <fieldset><legend id="l3" tabindex="-1">3. Yatay hareket için kötüye kullanılan kullanıcı hesabı nedir?</legend>
+  <p class="note">Kullanıcı adını yazın.</p>
+  <input type="text" id="in3" class="txt" placeholder="Değeri yazın" autocomplete="off">
+  <button class="btn" id="check3" type="button">Kontrol et</button></fieldset>
+  <div id="fb3" style="margin-top:12px"></div>
+</div>
+
+<div class="panel" id="p4" hidden>
+  <fieldset><legend id="l4" tabindex="-1">4. wmic ile uzak komut çalıştırılan hedef iç sunucunun IP adresi nedir?</legend>
+  <p class="note">Yalnızca IP adresini yazın.</p>
+  <input type="text" id="in4" class="txt" placeholder="Değeri yazın" autocomplete="off">
+  <button class="btn" id="check4" type="button">Kontrol et</button></fieldset>
+  <div id="fb4" style="margin-top:12px"></div>
+</div>
+
+<div class="panel" id="p5" hidden>
+  <fieldset><legend id="l5" tabindex="-1">5. Bu vakada SOC ekibinin atması gereken en doğru ilk müdahale adımı nedir?</legend>
+  <div class="opts" id="ropts"></div>
+  <button class="btn" id="check5" type="button">Tamamla</button></fieldset>
+  <div id="fb5" style="margin-top:12px"></div>
+</div>
+
+<div id="why" hidden></div>
+</div>
+
+<script>
+(function(){
+const SALT="soc2026_s5_m2x8";
+const H_HOST="f41eee34e15317ad6b6057e4a5d5327b";
+const H_EV="0e11421b400b54f24ea3476f7f2fd542";
+const H_Q3="80b05aa264e35038d996e2dc09c2edc5";
+const H_Q4="06666d957d05a293cf36097151885ee0";
+const H_Q5="26b129884ec891b74d89e974fdceedd6";
+const ENC_WHY="x/LcDMSUNx37Y7D68Ff/vc4YdAIfR/ib4QzZxLIIbfPn83FgUHWOy1hOddQo/iAQS21eNhoQeiovOi8g7yTgZxSaSRLNK0PJCZMZQ5YrBC+0c76Hm6MHAFJwGiWiqx/X19jA1NQM5VA0fvKTMBI39urcT7q+nGC3hYXkSDMNpLTjrBr28Ehl0kXZCNzxRYged+m3XQAjeNJ6a1IboY5V/bcJT6w2flN8dAkT9fV2M45zcgzrbiqRTIEXPy2ihDPro/RtAyJwPW7cr/lB6PTdYslZl4jD0sdtZKeYQ/I6j5Nnid4ucAfkMFV5pLYF3NUdi6rmAA6dgoYTNQQ4RmuaEGM836uWQaNdyr01z9W36FGxKHIF0fariaV3jF3cS0nwivVLS0NQfhDjKpYY+y5xSob74XuRGkyLr74SB1KpulYLsqmmcrw4gRpCPxYHHM4Xqjp+H6lwPCiDW4n994l8KUnV7iw7a8SHIAm3jvl0WeVZ9ZcFcd3CaFkPvIjRSwSiNF0IhTChYz46LNRREuUb5lHXCHUGds+Sjqn/qoi0K+ouhNip4DCpc65fuzD3eNsTS4BqPf+4hYtZ34OOl2Rm39BF";
+const SERVERS=[{"id":"srv-mgmt01","ip":"10.90.10.11","role":"Yönetim / Jump Sunucusu"},{"id":"srv-dc01","ip":"10.90.10.5","role":"Active Directory DC"},{"id":"srv-app01","ip":"10.90.10.16","role":"Uygulama Sunucusu"},{"id":"srv-sql01","ip":"10.90.10.20","role":"SQL Veritabanı"},{"id":"srv-patch01","ip":"10.90.10.24","role":"Yama Yönetim Sunucusu"},{"id":"srv-log01","ip":"10.90.10.29","role":"Merkezi Log Sunucusu"}];
+const BASELINE=["srv-patch01, yama dağıtımı için tüm sunuculara port 5985 (WinRM) üzerinden 'svc-patch' hesabıyla bağlanır.","srv-log01, sunuculardan port 514/6514 üzerinden sürekli log toplar.","Normal kullanıcı hesaplarının (ör. destek.user) yönetim sunucusundan uzak WMI/WinRM ile DC ve SQL sunucusuna komut göndermesi yasaktır."];
+const EVIDENCE=[{"id":"e1","text":"srv-patch01, svc-patch hesabıyla iç sunuculara port 5985 üzerinden yama kontrolü yaptı."},{"id":"e2","text":"srv-mgmt01 üzerinde yetkisiz destek.user hesabıyla wmic ve winrs kullanılarak srv-sql01 üzerinde uzak komut çalıştırıldı."},{"id":"e3","text":"srv-log01 üzerinde yüksek hacimli log toplama trafiği kaydedildi."},{"id":"e4","text":"Hemen ardından srv-mgmt01'den srv-dc01 (10.90.10.5:445) ve srv-sql01 (10.90.10.20:5985) hedeflerine yetkisiz erişim ve hesap keşfi yapıldı."},{"id":"e5","text":"srv-app01, srv-sql01 (port 1433) ile düzenli veritabanı sorguları yürüttü."},{"id":"e6","text":"srv-dc01 üzerinde normal Kerberos bilet yenileme kayıtları oluştu."}];
+const RESP_OPTS=[{"id":"r1","text":"srv-patch01 yama sunucusunu ağdan sökmek."},{"id":"r2","text":"destek.user hesabını derhal kilitleyip aktif oturumlarını sonlandırmak, srv-sql01 ve srv-dc01 üzerinde kalıcılık kontrolü yapmak."},{"id":"r3","text":"srv-log01 log toplama servisini durdurmak."},{"id":"r4","text":"Yalnızca srv-app01 uygulamasını yeniden başlatmak."}];
+const HINTS=["srv-patch01'in svc-patch hesabıyla yaptığı WinRM bağlantıları Baseline'da izinli.","Standart bir destek hesabının hangi sunucudan diğer kritik sunuculara uzak komut gönderdiğine bakın.","proc ve fw loglarında 'wmic' ve 'winrs' komutlarını inceleyin."];
+const EVENTS=[["srv-sql01","api","20:05:05 api  host=srv-sql01 src=192.0.2.10 method=GET path=/api/v1/metrics status=200 out=1988"],["srv-dc01","api","20:05:06 api  host=srv-dc01 src=192.0.2.22 method=GET path=/api/v1/items status=200 out=1355"],["srv-mgmt01","api","20:05:11 api  host=srv-mgmt01 src=10.90.40.35 method=GET path=/api/v1/items status=200 out=836"],["srv-mgmt01","fw","20:05:12 fw   host=srv-mgmt01 10.90.10.11 > 10.90.10.12:8080 out=585"],["srv-dc01","api","20:05:19 api  host=srv-dc01 src=192.0.2.22 method=GET path=/api/v1/metrics status=200 out=936"],["srv-sql01","auth","20:05:19 auth host=srv-sql01 user=zeynep.s src=192.0.2.10 action=SESSION_OK mfa=passed"],["srv-patch01","fw","20:05:35 fw   host=srv-patch01 user=svc-patch 10.90.10.24 > 10.90.10.10:5985 out=1450 note=patch_check"],["srv-sql01","api","20:05:35 api  host=srv-sql01 src=192.0.2.10 method=GET path=/api/v1/items status=200 out=657"],["srv-log01","app","20:05:36 app  host=srv-log01 user=ayse.k action=health_ok ms=82"],["srv-patch01","api","20:05:37 api  host=srv-patch01 src=192.0.2.10 method=GET path=/api/v1/items status=200 out=1044"],["srv-log01","fw","20:05:42 fw   host=srv-log01 10.90.10.29 > 10.90.10.12:6379 out=3293"],["srv-mgmt01","app","20:05:44 app  host=srv-mgmt01 user=hakan.o action=read_view ms=134"],["srv-log01","api","20:05:45 api  host=srv-log01 src=10.90.40.27 method=GET path=/api/v1/status status=200 out=1854"],["srv-dc01","fw","20:05:48 fw   host=srv-dc01 10.90.10.5 > 10.90.10.15:443 out=4189"],["srv-mgmt01","fw","20:05:49 fw   host=srv-mgmt01 10.90.10.11 > 10.90.10.8:8080 out=3365"],["srv-app01","fw","20:05:50 fw   host=srv-app01 10.90.10.16 > 10.90.10.20:1433 out=2200"],["srv-dc01","api","20:05:51 api  host=srv-dc01 src=10.90.40.27 method=GET path=/api/v1/status status=200 out=2349"],["srv-dc01","fw","20:05:53 fw   host=srv-dc01 10.90.10.5 > 10.90.10.15:6379 out=2735"],["srv-mgmt01","app","20:05:54 app  host=srv-mgmt01 user=mehmet.t action=list_items ms=114"],["srv-mgmt01","app","20:05:57 app  host=srv-mgmt01 user=canan.y action=read_view ms=26"],["srv-dc01","api","20:05:57 api  host=srv-dc01 src=10.90.40.27 method=GET path=/api/v1/items status=200 out=698"],["srv-app01","api","20:05:58 api  host=srv-app01 src=192.0.2.22 method=GET path=/api/v1/status status=200 out=1707"],["srv-patch01","app","20:06:00 app  host=srv-patch01 user=ayse.k action=list_items ms=70"],["srv-sql01","api","20:06:06 api  host=srv-sql01 src=192.0.2.10 method=GET path=/api/v1/status status=200 out=987"],["srv-log01","api","20:06:06 api  host=srv-log01 src=10.90.40.18 method=GET path=/api/v1/items status=200 out=1341"],["srv-mgmt01","fw","20:06:10 fw   host=srv-mgmt01 10.90.10.11 > 10.90.10.49:443 out=2076"],["srv-sql01","api","20:06:10 api  host=srv-sql01 src=192.0.2.22 method=GET path=/api/v1/items status=200 out=2280"],["srv-log01","fw","20:06:13 fw   host=srv-log01 10.90.10.29 > 10.90.10.5:5432 out=2993"],["srv-log01","app","20:06:13 app  host=srv-log01 user=hakan.o action=read_view ms=97"],["srv-sql01","app","20:06:21 app  host=srv-sql01 user=canan.y action=read_view ms=126"],["srv-dc01","api","20:06:31 api  host=srv-dc01 src=10.90.40.11 method=GET path=/api/v1/items status=200 out=2603"],["srv-log01","fw","20:06:35 fw   host=srv-log01 10.90.10.29 > 10.90.10.38:8080 out=1073"],["srv-log01","app","20:06:42 app  host=srv-log01 user=mehmet.t action=sync_cache ms=30"],["srv-patch01","fw","20:06:45 fw   host=srv-patch01 user=svc-patch 10.90.10.24 > 10.90.10.11:5985 out=1450 note=patch_check"],["srv-dc01","app","20:06:49 app  host=srv-dc01 user=kerem.b action=sync_cache ms=162"],["srv-dc01","fw","20:06:58 fw   host=srv-dc01 10.90.10.5 > 10.90.10.30:8080 out=2395"],["srv-patch01","api","20:06:58 api  host=srv-patch01 src=10.90.40.18 method=GET path=/api/v1/status status=200 out=978"],["srv-sql01","fw","20:07:01 fw   host=srv-sql01 10.90.10.20 > 10.90.10.14:5432 out=1883"],["srv-log01","app","20:07:07 app  host=srv-log01 user=mehmet.t action=sync_cache ms=75"],["srv-app01","auth","20:07:09 auth host=srv-app01 user=hakan.o src=10.90.40.11 action=SESSION_OK mfa=passed"],["srv-log01","app","20:07:09 app  host=srv-log01 user=zeynep.s action=list_items ms=47"],["srv-dc01","app","20:07:11 app  host=srv-dc01 user=mehmet.t action=sync_cache ms=86"],["srv-log01","auth","20:07:11 auth host=srv-log01 user=zeynep.s src=10.90.40.35 action=SESSION_OK mfa=passed"],["srv-app01","fw","20:07:15 fw   host=srv-app01 10.90.10.16 > 10.90.10.20:1433 out=2380"],["srv-patch01","api","20:07:34 api  host=srv-patch01 src=10.90.40.35 method=GET path=/api/v1/items status=200 out=582"],["srv-dc01","api","20:07:36 api  host=srv-dc01 src=10.90.40.27 method=GET path=/api/v1/metrics status=200 out=998"],["srv-dc01","fw","20:07:41 fw   host=srv-dc01 10.90.10.5 > 10.90.10.17:6379 out=1281"],["srv-mgmt01","api","20:07:43 api  host=srv-mgmt01 src=10.90.40.11 method=GET path=/api/v1/status status=200 out=1457"],["srv-app01","fw","20:07:54 fw   host=srv-app01 10.90.10.16 > 10.90.10.30:443 out=3630"],["srv-patch01","fw","20:07:55 fw   host=srv-patch01 user=svc-patch 10.90.10.24 > 10.90.10.12:5985 out=1450 note=patch_check"],["srv-mgmt01","api","20:07:55 api  host=srv-mgmt01 src=10.90.40.27 method=GET path=/api/v1/items status=200 out=930"],["srv-sql01","api","20:07:57 api  host=srv-sql01 src=10.90.40.11 method=GET path=/api/v1/status status=200 out=1981"],["srv-mgmt01","api","20:08:02 api  host=srv-mgmt01 src=10.90.40.27 method=GET path=/api/v1/metrics status=200 out=504"],["srv-log01","app","20:08:03 app  host=srv-log01 user=emre.d action=list_items ms=172"],["srv-mgmt01","api","20:08:05 api  host=srv-mgmt01 src=192.0.2.22 method=GET path=/api/v1/status status=200 out=1230"],["srv-sql01","auth","20:08:12 auth host=srv-sql01 user=hakan.o src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-mgmt01","app","20:08:15 app  host=srv-mgmt01 user=canan.y action=sync_cache ms=90"],["srv-dc01","auth","20:08:18 auth host=srv-dc01 user=hakan.o src=10.90.40.18 action=SESSION_OK mfa=passed"],["srv-dc01","api","20:08:21 api  host=srv-dc01 src=192.0.2.22 method=GET path=/api/v1/items status=200 out=445"],["srv-log01","fw","20:08:21 fw   host=srv-log01 10.90.10.29 > 10.90.10.16:8080 out=2441"],["srv-dc01","fw","20:08:22 fw   host=srv-dc01 10.90.10.5 > 10.90.10.29:443 out=2888"],["srv-log01","api","20:08:22 api  host=srv-log01 src=10.90.40.27 method=GET path=/api/v1/metrics status=200 out=1558"],["srv-patch01","app","20:08:31 app  host=srv-patch01 user=emre.d action=sync_cache ms=77"],["srv-mgmt01","api","20:08:32 api  host=srv-mgmt01 src=10.90.40.18 method=GET path=/api/v1/metrics status=200 out=789"],["srv-mgmt01","fw","20:08:34 fw   host=srv-mgmt01 10.90.10.11 > 10.90.10.16:8080 out=1998"],["srv-app01","auth","20:08:34 auth host=srv-app01 user=hakan.o src=10.90.40.18 action=SESSION_OK mfa=passed"],["srv-mgmt01","auth","20:08:35 auth host=srv-mgmt01 user=destek.user src=10.90.40.35 action=RDP_LOGON"],["srv-log01","api","20:08:36 api  host=srv-log01 src=10.90.40.18 method=GET path=/api/v1/status status=200 out=1066"],["srv-log01","auth","20:08:37 auth host=srv-log01 user=kerem.b src=192.0.2.10 action=SESSION_OK mfa=passed"],["srv-dc01","api","20:08:39 api  host=srv-dc01 src=10.90.40.35 method=GET path=/api/v1/metrics status=200 out=2107"],["srv-app01","fw","20:08:40 fw   host=srv-app01 10.90.10.16 > 10.90.10.20:1433 out=2560"],["srv-dc01","fw","20:08:42 fw   host=srv-dc01 10.90.10.5 > 10.90.10.15:443 out=4046"],["srv-mgmt01","proc","20:08:50 proc host=srv-mgmt01 user=destek.user cmd=\"nltest /dclist:sirket.local && net group 'Domain Admins' /domain\""],["srv-app01","api","20:08:52 api  host=srv-app01 src=10.90.40.35 method=GET path=/api/v1/items status=200 out=2282"],["srv-sql01","app","20:08:52 app  host=srv-sql01 user=mehmet.t action=health_ok ms=75"],["srv-patch01","app","20:08:52 app  host=srv-patch01 user=canan.y action=read_view ms=142"],["srv-log01","api","20:08:52 api  host=srv-log01 src=10.90.40.18 method=GET path=/api/v1/items status=200 out=734"],["srv-dc01","api","20:09:03 api  host=srv-dc01 src=192.0.2.22 method=GET path=/api/v1/status status=200 out=2151"],["srv-patch01","fw","20:09:05 fw   host=srv-patch01 user=svc-patch 10.90.10.24 > 10.90.10.13:5985 out=1450 note=patch_check"],["srv-patch01","fw","20:09:05 fw   host=srv-patch01 10.90.10.24 > 10.90.10.7:443 out=922"],["srv-dc01","auth","20:09:09 auth host=srv-dc01 user=canan.y src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-app01","fw","20:09:09 fw   host=srv-app01 10.90.10.16 > 10.90.10.11:5432 out=637"],["srv-app01","fw","20:09:10 fw   host=srv-app01 10.90.10.16 > 10.90.10.8:6379 out=3364"],["srv-patch01","auth","20:09:11 auth host=srv-patch01 user=mehmet.t src=192.0.2.22 action=SESSION_OK mfa=passed"],["srv-app01","auth","20:09:12 auth host=srv-app01 user=emre.d src=192.0.2.22 action=SESSION_OK mfa=passed"],["srv-log01","auth","20:09:16 auth host=srv-log01 user=zeynep.s src=10.90.40.18 action=SESSION_OK mfa=passed"],["srv-mgmt01","proc","20:09:18 proc host=srv-mgmt01 user=destek.user cmd=\"wmic /node:10.90.10.20 process call create 'cmd /c whoami'\""],["srv-dc01","api","20:09:19 api  host=srv-dc01 src=192.0.2.10 method=GET path=/api/v1/items status=200 out=1818"],["srv-mgmt01","fw","20:09:20 fw   host=srv-mgmt01 10.90.10.11 > 10.90.10.20:5985 out=2140 user=destek.user"],["srv-log01","auth","20:09:21 auth host=srv-log01 user=zeynep.s src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-mgmt01","auth","20:09:29 auth host=srv-mgmt01 user=kerem.b src=192.0.2.22 action=SESSION_OK mfa=passed"],["srv-dc01","auth","20:09:30 auth host=srv-dc01 user=canan.y src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-sql01","fw","20:09:47 fw   host=srv-sql01 10.90.10.20 > 10.90.10.18:8080 out=956"],["srv-sql01","api","20:09:47 api  host=srv-sql01 src=10.90.40.11 method=GET path=/api/v1/metrics status=200 out=1633"],["srv-mgmt01","proc","20:09:50 proc host=srv-mgmt01 user=destek.user cmd=\"winrs -r:10.90.10.5 dir C:\\Users\""],["srv-mgmt01","fw","20:09:52 fw   host=srv-mgmt01 10.90.10.11 > 10.90.10.5:445 out=1880 user=destek.user"],["srv-app01","auth","20:09:52 auth host=srv-app01 user=mehmet.t src=10.90.40.11 action=SESSION_OK mfa=passed"],["srv-app01","api","20:09:57 api  host=srv-app01 src=192.0.2.10 method=GET path=/api/v1/metrics status=200 out=1600"],["srv-sql01","app","20:09:58 app  host=srv-sql01 user=mehmet.t action=sync_cache ms=125"],["srv-log01","fw","20:09:59 fw   host=srv-log01 10.90.10.29 > 10.90.10.42:5432 out=2954"],["srv-sql01","api","20:10:02 api  host=srv-sql01 src=10.90.40.35 method=GET path=/api/v1/items status=200 out=1821"],["srv-log01","api","20:10:02 api  host=srv-log01 src=192.0.2.22 method=GET path=/api/v1/items status=200 out=2249"],["srv-app01","fw","20:10:04 fw   host=srv-app01 10.90.10.16 > 10.90.10.45:6379 out=2594"],["srv-log01","app","20:10:04 app  host=srv-log01 user=mehmet.t action=list_items ms=99"],["srv-app01","fw","20:10:05 fw   host=srv-app01 10.90.10.16 > 10.90.10.20:1433 out=2740"],["srv-dc01","fw","20:10:07 fw   host=srv-dc01 10.90.10.5 > 10.90.10.11:6379 out=904"],["srv-app01","app","20:10:11 app  host=srv-app01 user=kerem.b action=health_ok ms=26"],["srv-patch01","app","20:10:14 app  host=srv-patch01 user=kerem.b action=sync_cache ms=102"],["srv-patch01","fw","20:10:15 fw   host=srv-patch01 user=svc-patch 10.90.10.24 > 10.90.10.14:5985 out=1450 note=patch_check"],["srv-app01","api","20:10:17 api  host=srv-app01 src=10.90.40.35 method=GET path=/api/v1/metrics status=200 out=1856"],["srv-app01","app","20:10:20 app  host=srv-app01 user=kerem.b action=read_view ms=172"],["srv-sql01","api","20:10:20 api  host=srv-sql01 src=10.90.40.11 method=GET path=/api/v1/status status=200 out=944"],["srv-sql01","api","20:10:21 api  host=srv-sql01 src=10.90.40.11 method=GET path=/api/v1/items status=200 out=735"],["srv-log01","auth","20:10:24 auth host=srv-log01 user=hakan.o src=10.90.40.35 action=SESSION_OK mfa=passed"],["srv-mgmt01","fw","20:10:25 fw   host=srv-mgmt01 10.90.10.11 > 10.90.10.31:443 out=2833"],["srv-log01","app","20:10:25 app  host=srv-log01 user=mehmet.t action=health_ok ms=57"],["srv-patch01","api","20:10:27 api  host=srv-patch01 src=10.90.40.35 method=GET path=/api/v1/items status=200 out=1850"],["srv-app01","auth","20:10:35 auth host=srv-app01 user=mehmet.t src=192.0.2.10 action=SESSION_OK mfa=passed"],["srv-app01","fw","20:10:51 fw   host=srv-app01 10.90.10.16 > 10.90.10.28:443 out=1101"],["srv-sql01","auth","20:10:52 auth host=srv-sql01 user=kerem.b src=192.0.2.10 action=SESSION_OK mfa=passed"],["srv-app01","api","20:10:56 api  host=srv-app01 src=10.90.40.11 method=GET path=/api/v1/items status=200 out=1924"],["srv-sql01","app","20:11:03 app  host=srv-sql01 user=canan.y action=read_view ms=95"],["srv-mgmt01","auth","20:11:04 auth host=srv-mgmt01 user=mehmet.t src=10.90.40.35 action=SESSION_OK mfa=passed"],["srv-dc01","auth","20:11:04 auth host=srv-dc01 user=hakan.o src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-patch01","fw","20:11:07 fw   host=srv-patch01 10.90.10.24 > 10.90.10.23:8080 out=2369"],["srv-dc01","api","20:11:08 api  host=srv-dc01 src=192.0.2.22 method=GET path=/api/v1/status status=200 out=2588"],["srv-patch01","api","20:11:12 api  host=srv-patch01 src=10.90.40.27 method=GET path=/api/v1/status status=200 out=2259"],["srv-log01","app","20:11:12 app  host=srv-log01 user=kerem.b action=list_items ms=32"],["srv-patch01","fw","20:11:25 fw   host=srv-patch01 user=svc-patch 10.90.10.24 > 10.90.10.15:5985 out=1450 note=patch_check"],["srv-app01","fw","20:11:30 fw   host=srv-app01 10.90.10.16 > 10.90.10.20:1433 out=2920"],["srv-dc01","app","20:11:37 app  host=srv-dc01 user=mehmet.t action=health_ok ms=62"],["srv-patch01","fw","20:11:45 fw   host=srv-patch01 10.90.10.24 > 10.90.10.45:6379 out=2976"],["srv-dc01","app","20:11:53 app  host=srv-dc01 user=kerem.b action=sync_cache ms=98"],["srv-mgmt01","auth","20:11:54 auth host=srv-mgmt01 user=ayse.k src=10.90.40.18 action=SESSION_OK mfa=passed"],["srv-dc01","auth","20:11:54 auth host=srv-dc01 user=mehmet.t src=10.90.40.18 action=SESSION_OK mfa=passed"],["srv-mgmt01","fw","20:12:01 fw   host=srv-mgmt01 10.90.10.11 > 10.90.10.5:5432 out=3645"],["srv-patch01","app","20:12:02 app  host=srv-patch01 user=hakan.o action=read_view ms=48"],["srv-log01","app","20:12:04 app  host=srv-log01 user=zeynep.s action=read_view ms=151"],["srv-sql01","fw","20:12:07 fw   host=srv-sql01 10.90.10.20 > 10.90.10.49:6379 out=2662"],["srv-mgmt01","auth","20:12:14 auth host=srv-mgmt01 user=hakan.o src=10.90.40.35 action=SESSION_OK mfa=passed"],["srv-patch01","auth","20:12:21 auth host=srv-patch01 user=ayse.k src=10.90.40.35 action=SESSION_OK mfa=passed"],["srv-patch01","fw","20:12:24 fw   host=srv-patch01 10.90.10.24 > 10.90.10.46:443 out=3734"],["srv-mgmt01","auth","20:12:27 auth host=srv-mgmt01 user=ayse.k src=10.90.40.35 action=SESSION_OK mfa=passed"],["srv-patch01","app","20:12:27 app  host=srv-patch01 user=zeynep.s action=list_items ms=100"],["srv-mgmt01","fw","20:12:29 fw   host=srv-mgmt01 10.90.10.11 > 10.90.10.27:6379 out=3460"],["srv-mgmt01","fw","20:12:34 fw   host=srv-mgmt01 10.90.10.11 > 10.90.10.13:5432 out=2668"],["srv-sql01","app","20:12:34 app  host=srv-sql01 user=zeynep.s action=health_ok ms=166"],["srv-patch01","fw","20:12:35 fw   host=srv-patch01 user=svc-patch 10.90.10.24 > 10.90.10.16:5985 out=1450 note=patch_check"],["srv-log01","api","20:12:36 api  host=srv-log01 src=10.90.40.11 method=GET path=/api/v1/items status=200 out=2534"],["srv-sql01","auth","20:12:39 auth host=srv-sql01 user=mehmet.t src=192.0.2.10 action=SESSION_OK mfa=passed"],["srv-patch01","api","20:12:39 api  host=srv-patch01 src=192.0.2.22 method=GET path=/api/v1/items status=200 out=1214"],["srv-sql01","fw","20:12:41 fw   host=srv-sql01 10.90.10.20 > 10.90.10.29:443 out=786"],["srv-patch01","auth","20:12:46 auth host=srv-patch01 user=kerem.b src=10.90.40.27 action=SESSION_OK mfa=passed"],["srv-patch01","api","20:12:52 api  host=srv-patch01 src=192.0.2.22 method=GET path=/api/v1/items status=200 out=2263"],["srv-app01","fw","20:12:55 fw   host=srv-app01 10.90.10.16 > 10.90.10.20:1433 out=3100"],["srv-mgmt01","app","20:12:59 app  host=srv-mgmt01 user=emre.d action=sync_cache ms=22"],["srv-dc01","auth","20:13:00 auth host=srv-dc01 user=mehmet.t src=10.90.40.35 action=SESSION_OK mfa=passed"],["srv-sql01","fw","20:13:07 fw   host=srv-sql01 10.90.10.20 > 10.90.10.17:443 out=663"],["srv-log01","api","20:13:12 api  host=srv-log01 src=10.90.40.18 method=GET path=/api/v1/metrics status=200 out=2695"],["srv-app01","api","20:13:17 api  host=srv-app01 src=10.90.40.27 method=GET path=/api/v1/metrics status=200 out=1132"],["srv-mgmt01","api","20:13:21 api  host=srv-mgmt01 src=10.90.40.27 method=GET path=/api/v1/status status=200 out=2425"],["srv-sql01","app","20:13:23 app  host=srv-sql01 user=hakan.o action=list_items ms=150"],["srv-log01","fw","20:13:31 fw   host=srv-log01 10.90.10.29 > 10.90.10.5:5432 out=926"],["srv-app01","api","20:13:42 api  host=srv-app01 src=10.90.40.11 method=GET path=/api/v1/metrics status=200 out=1707"],["srv-sql01","fw","20:13:43 fw   host=srv-sql01 10.90.10.20 > 10.90.10.19:8080 out=2966"],["srv-sql01","api","20:13:45 api  host=srv-sql01 src=10.90.40.18 method=GET path=/api/v1/metrics status=200 out=1530"],["srv-log01","api","20:13:45 api  host=srv-log01 src=192.0.2.22 method=GET path=/api/v1/status status=200 out=2427"],["srv-sql01","app","20:13:51 app  host=srv-sql01 user=kerem.b action=sync_cache ms=164"],["srv-dc01","app","20:13:53 app  host=srv-dc01 user=mehmet.t action=list_items ms=172"],["srv-patch01","api","20:14:05 api  host=srv-patch01 src=10.90.40.18 method=GET path=/api/v1/items status=200 out=1634"],["srv-dc01","app","20:14:07 app  host=srv-dc01 user=emre.d action=health_ok ms=165"],["srv-sql01","app","20:14:07 app  host=srv-sql01 user=hakan.o action=health_ok ms=77"],["srv-sql01","api","20:14:10 api  host=srv-sql01 src=10.90.40.18 method=GET path=/api/v1/status status=200 out=1610"],["srv-log01","fw","20:14:16 fw   host=srv-log01 10.90.10.29 > 10.90.10.41:443 out=868"],["srv-app01","auth","20:14:22 auth host=srv-app01 user=emre.d src=192.0.2.22 action=SESSION_OK mfa=passed"],["srv-mgmt01","api","20:14:23 api  host=srv-mgmt01 src=10.90.40.11 method=GET path=/api/v1/items status=200 out=332"],["srv-log01","fw","20:14:29 fw   host=srv-log01 10.90.10.29 > 10.90.10.38:443 out=3669"],["srv-app01","fw","20:14:31 fw   host=srv-app01 10.90.10.16 > 10.90.10.6:6379 out=1768"],["srv-app01","app","20:14:40 app  host=srv-app01 user=mehmet.t action=list_items ms=155"],["srv-patch01","auth","20:14:41 auth host=srv-patch01 user=emre.d src=10.90.40.11 action=SESSION_OK mfa=passed"],["srv-log01","api","20:14:44 api  host=srv-log01 src=10.90.40.18 method=GET path=/api/v1/status status=200 out=548"],["srv-app01","auth","20:14:46 auth host=srv-app01 user=ayse.k src=192.0.2.22 action=SESSION_OK mfa=passed"],["srv-mgmt01","app","20:14:47 app  host=srv-mgmt01 user=ayse.k action=list_items ms=100"],["srv-patch01","auth","20:14:52 auth host=srv-patch01 user=ayse.k src=192.0.2.22 action=SESSION_OK mfa=passed"],["srv-sql01","fw","20:14:54 fw   host=srv-sql01 10.90.10.20 > 10.90.10.42:8080 out=2849"]];
+
+function m32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function h128(str){
+  let h1=0xdeadbeef,h2=0x41c6ce57,h3=0x9e3779b9,h4=0x85ebca6b;
+  for(let r=0;r<2000;r++){
+    for(let i=0;i<str.length;i++){
+      const c=str.charCodeAt(i)^r;
+      h1=Math.imul(h1^c,2654435761);
+      h2=Math.imul(h2^c,1597334677);
+      h3=Math.imul(h3^(c+h1),2246822519);
+      h4=Math.imul(h4^(c+h2),3266489917);
+    }
+    h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);
+    h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h3^(h3>>>13),3266489909);
+    h3=Math.imul(h3^(h3>>>16),2246822507)^Math.imul(h4^(h4>>>13),3266489909);
+    h4=Math.imul(h4^(h4>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+  }
+  return [h1,h2,h3,h4].map(x=>(x>>>0).toString(16).padStart(8,'0')).join('');
+}
+function decryptWhy(b64,keyStr){
+  const bin=atob(b64),bytes=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  const kh=h128(keyStr),R=m32(parseInt(kh.slice(0,8),16)^parseInt(kh.slice(8,16),16));
+  const out=new Uint8Array(bytes.length);
+  for(let i=0;i<bytes.length;i++)out[i]=bytes[i]^Math.floor(R()*256);
+  return new TextDecoder('utf-8').decode(out);
+}
+function norm(v){return v.trim().toLowerCase().replace(/:\d+$/,'').replace(/^(user|key|tok|file|bucket)=/,'').replace(/^.*[\\/]/,'')}
+
+const $=s=>document.querySelector(s);
+let hintN=0, ans={h:"",ev:"",q3:"",q4:"",q5:""};
+
+function renderLog(){
+  const h=$('#fh').value,t=$('#ft').value,q=$('#q').value.trim().toLowerCase();
+  const f=EVENTS.filter(e=>(!h||e[0]===h)&&(!t||e[1]===t)&&(!q||e[2].toLowerCase().includes(q)));
+  $('#log').innerHTML=f.length?f.map(e=>`<span class="${e[1]==='dns'?'sub':''}">${e[2].replace(/</g,'&lt;')}</span>`).join('\n'):'Filtreye uyan kayıt yok.';
+  $('#cnt').textContent=`${EVENTS.length} kayıttan ${f.length} tanesi gösteriliyor`;
+  document.querySelectorAll('#inv tr').forEach(tr=>tr.classList.toggle('sel',!!h&&tr.dataset.id===h));
+}
+
+$('#inv').innerHTML=SERVERS.map(s=>`<tr tabindex="0" data-id="${s.id}"><td class="mono">${s.id}</td><td class="mono">${s.ip}</td><td>${s.role}</td></tr>`).join('');
+$('#base').innerHTML=BASELINE.map(b=>`<li>${b}</li>`).join('');
+$('#fh').innerHTML='<option value="">Tüm sunucular</option>'+SERVERS.map(s=>`<option value="${s.id}">${s.id} (${s.ip})</option>`).join('');
+$('#opts').innerHTML=SERVERS.map(s=>`<label><input type="radio" name="h" value="${s.id}"><span><span class="mono">${s.id}</span> <span class="note">${s.ip} — ${s.role}</span></span></label>`).join('');
+renderLog();
+
+$('#inv').addEventListener('click',e=>{const tr=e.target.closest('tr');if(tr){$('#fh').value=$('#fh').value===tr.dataset.id?'':tr.dataset.id;renderLog()}});
+$('#fh').addEventListener('change',renderLog);
+$('#ft').addEventListener('change',renderLog);
+$('#q').addEventListener('input',renderLog);
+$('#clr').addEventListener('click',()=>{$('#fh').value='';$('#ft').value='';$('#q').value='';renderLog()});
+$('#exp').addEventListener('click',()=>{const b=$('#log').classList.toggle('big');$('#exp').textContent=b?'Logu daralt':'Logu genişlet'});
+$('#hint').addEventListener('click',()=>{$('#fb1').innerHTML=`<div class="fb">${HINTS[hintN]}</div>`;hintN=Math.min(hintN+1,HINTS.length-1)});
+
+$('#check1').addEventListener('click',()=>{
+  const r=document.querySelector('input[name=h]:checked');
+  if(!r){$('#fb1').innerHTML='<div class="fb bad">Önce bir sunucu seçin.</div>';return}
+  if(h128(SALT+':1:'+r.value)===H_HOST){
+    ans.h=r.value;
+    document.querySelectorAll('#opts input').forEach(i=>i.disabled=true);
+    $('#check1').disabled=true;
+    $('#fb1').innerHTML=`<div class="fb ok"><strong>Doğru: ${r.value}.</strong> 2. soruya geçebilirsiniz.</div>`;
+    $('#evopts').innerHTML=EVIDENCE.map(o=>`<label><input type="checkbox" name="ev" value="${o.id}"><span>${o.text}</span></label>`).join('');
+    $('#p2').hidden=false;$('#l2').focus();
+  }else{
+    $('#fb1').innerHTML=`<div class="fb bad"><strong>${r.value} değil.</strong> Baseline maddelerini ve loglardaki bağlamı tekrar kontrol edin.</div>`;
+  }
+});
+
+$('#evform').addEventListener('change',()=>{
+  const boxes=[...document.querySelectorAll('input[name=ev]')],n=boxes.filter(b=>b.checked).length;
+  boxes.forEach(b=>{b.disabled=!b.checked&&n>=2});
+});
+
+$('#check2').addEventListener('click',()=>{
+  const ids=[...document.querySelectorAll('input[name=ev]:checked')].map(b=>b.value).sort();
+  if(ids.length!==2){$('#fb2').innerHTML='<div class="fb bad">Lütfen tam olarak 2 kanıt seçin.</div>';return}
+  const key=ids.join(',');
+  if(h128(SALT+':2:'+ans.h+':'+key)===H_EV){
+    ans.ev=key;
+    document.querySelectorAll('#evopts input').forEach(i=>i.disabled=true);
+    $('#check2').disabled=true;
+    $('#fb2').innerHTML='<div class="fb ok"><strong>Doğru!</strong> 3. soruya geçebilirsiniz.</div>';
+    $('#p3').hidden=false;$('#in3').focus();
+  }else{
+    $('#fb2').innerHTML='<div class="fb bad">Seçtiğiniz kanıtlardan en az biri normal gürültü veya zayıf izdir. Tekrar deneyin.</div>';
+  }
+});
+
+$('#check3').addEventListener('click',()=>{
+  const v=norm($('#in3').value);
+  if(!v){$('#fb3').innerHTML='<div class="fb bad">Bir değer yazın.</div>';return}
+  if(h128(SALT+':3:'+v)===H_Q3){
+    ans.q3=v;
+    $('#in3').disabled=true;$('#check3').disabled=true;
+    $('#fb3').innerHTML=`<div class="fb ok"><strong>Doğru: ${v}.</strong> 4. soruya geçebilirsiniz.</div>`;
+    $('#p4').hidden=false;$('#in4').focus();
+  }else{
+    $('#fb3').innerHTML='<div class="fb bad">Eşleşmedi. İlgili sunucunun log satırlarını tekrar kontrol edin.</div>';
+  }
+});
+
+$('#check4').addEventListener('click',()=>{
+  const v=norm($('#in4').value);
+  if(!v){$('#fb4').innerHTML='<div class="fb bad">Bir değer yazın.</div>';return}
+  if(h128(SALT+':4:'+v)===H_Q4){
+    ans.q4=v;
+    $('#in4').disabled=true;$('#check4').disabled=true;
+    $('#fb4').innerHTML=`<div class="fb ok"><strong>Doğru: ${v}.</strong> Son soruya geçebilirsiniz.</div>`;
+    $('#ropts').innerHTML=RESP_OPTS.map(o=>`<label><input type="radio" name="rp" value="${o.id}"><span>${o.text}</span></label>`).join('');
+    $('#p5').hidden=false;$('#l5').focus();
+  }else{
+    $('#fb4').innerHTML='<div class="fb bad">Eşleşmedi. İlgili sunucunun log satırlarını tekrar kontrol edin.</div>';
+  }
+});
+
+$('#check5').addEventListener('click',()=>{
+  const r=document.querySelector('input[name=rp]:checked');
+  if(!r){$('#fb5').innerHTML='<div class="fb bad">Önce bir müdahale adımı seçin.</div>';return}
+  if(h128(SALT+':5:'+r.value)===H_Q5){
+    ans.q5=r.value;
+    document.querySelectorAll('#ropts input').forEach(i=>i.disabled=true);
+    $('#check5').disabled=true;
+    $('#fb5').innerHTML='<div class="fb ok"><strong>Tebrikler!</strong> 5 aşamalı SOC analizini başarıyla tamamladınız.</div>';
+    $('#why').hidden=false;
+    $('#why').innerHTML=decryptWhy(ENC_WHY, `${SALT}:why:${ans.h}:${ans.ev}:${ans.q3}:${ans.q4}:${ans.q5}`);
+  }else{
+    $('#fb5').innerHTML='<div class="fb bad">Bu adım doğru ilk müdahale değil. Delil kaybına yol açmadan tehdidi durduran seçeneği bulun.</div>';
+  }
+});
+})();
+</script>
+</body>
+</html>
